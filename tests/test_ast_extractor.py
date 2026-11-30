@@ -140,6 +140,39 @@ class TestExtractFile:
                      for e in g.edges}
         assert ("Widget", "Base", "inherits") in relations
 
+    def test_go_imports_come_from_import_declarations_only(self, tmp_path):
+        src = tmp_path / "args.go"
+        src.write_text("\n".join([
+            '// Licensed under the Apache License, Version 2.0 (the "License");',
+            "package cobra",
+            "",
+            "import (",
+            '\t"fmt"',
+            '\t_ "embed"',
+            '\tpflag "github.com/spf13/pflag" // flags',
+            ")",
+            "",
+            'import "strings"',
+            "",
+            "func Run(name string) error {",
+            "\tswitch name {",
+            '\tcase "add":',
+            '\t\treturn fmt.Errorf("x")',
+            "\t}",
+            "\treturn nil",
+            "}",
+            "",
+        ]))
+        g = extract_file(src)
+        imports = {n.label for n in g.nodes if n.kind == "import"}
+        assert imports == {"fmt", "embed", "github", "strings"}
+
+    def test_go_import_group_on_one_line(self, tmp_path):
+        src = tmp_path / "one.go"
+        src.write_text('package p\n\nimport ("fmt") // std\n\nvar x = "add"\n')
+        g = extract_file(src)
+        assert {n.label for n in g.nodes if n.kind == "import"} == {"fmt"}
+
     def test_file_node_present(self, tmp_py):
         g = extract_file(tmp_py)
         file_nodes = [n for n in g.nodes if n.kind == "file"]
