@@ -348,10 +348,13 @@ def extract_file(path: Path, root: Path | None = None) -> Graph:
         # Imports
         import_pats, subject = spec.import_pats, stripped
         if spec.import_block_open:
-            opened = re.match(spec.import_block_open, stripped)
+            # A comment may sit between the keyword, the alias and the path
+            # (`import . /* c */ "unsafe"`), so match the code without comments.
+            subject = re.sub(r"/\*.*?(?:\*/|$)", " ", stripped).split("//")[0]
+            opened = re.match(spec.import_block_open, subject)
             if opened and not in_import_block:
                 in_import_block = True
-                subject = stripped[opened.end():]  # an entry may follow "(" on the same line
+                subject = subject[opened.end():]  # an entry may follow "(" on the same line
             if in_import_block:
                 if subject.lstrip().startswith(")"):
                     in_import_block = False
@@ -359,8 +362,7 @@ def extract_file(path: Path, root: Path | None = None) -> Graph:
                 else:
                     import_pats = (spec.import_block_pat,)
                     # `"fmt")` closes the list on the entry's own line
-                    code = re.sub(r"/\*.*?(?:\*/|$)", " ", subject).split("//")[0]
-                    in_import_block = not code.rstrip().endswith(")")
+                    in_import_block = not subject.rstrip().endswith(")")
         for pat in import_pats:
             m = re.search(pat, subject)
             if m:

@@ -173,6 +173,22 @@ class TestExtractFile:
         g = extract_file(src)
         assert {n.label for n in g.nodes if n.kind == "import"} == {"fmt"}
 
+    def test_go_import_after_a_block_comment(self, tmp_path):
+        src = tmp_path / "comments.go"
+        src.write_text("\n".join([
+            "package p",
+            "",
+            'import . /* c */ "unsafe"',
+            "",
+            "import (",
+            '\t/* std */ "fmt"',
+            '\t// "os"',
+            ")",
+            "",
+        ]))
+        g = extract_file(src)
+        assert {n.label for n in g.nodes if n.kind == "import"} == {"unsafe", "fmt"}
+
     def test_file_node_present(self, tmp_py):
         g = extract_file(tmp_py)
         file_nodes = [n for n in g.nodes if n.kind == "file"]
