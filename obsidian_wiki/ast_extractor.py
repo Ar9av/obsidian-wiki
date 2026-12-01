@@ -172,7 +172,7 @@ LANGUAGES: list[LangSpec] = [
         name="java",
         extensions=(".java",),
         class_pat=r"^(?:public\s+)?(?:abstract\s+)?(?:final\s+)?class\s+(\w+)|^(?:public\s+)?interface\s+(\w+)",
-        func_pat=r"^\s*(?:public|private|protected)?\s*(?:static\s+)?(?:\w+\s+)+(\w+)\s*\(",
+        func_pat=r"^(?!\s*(?:return|throw|new|else|yield|assert|do)\b)\s*(?:public|private|protected)?\s*(?:static\s+)?(?:\w+\s+)+(\w+)\s*\(",
         import_pats=(r"^import\s+([\w.]+);",),
         inherit_pat=r"class\s+(\w+)\s+extends\s+(\w+)",
     ),

@@ -152,6 +152,37 @@ class TestExtractFile:
         assert g.nodes == []
         assert g.edges == []
 
+    def test_java_statements_are_not_methods(self, tmp_path):
+        src = tmp_path / "JsonParser.java"
+        src.write_text("\n".join([
+            "public class JsonParser {",
+            "    public static JsonElement parseString(String json) {",
+            "        if (json == null) {",
+            '            throw new JsonSyntaxException("null");',
+            "        }",
+            "        else if (json.isEmpty()) {",
+            "            return parseReader(new StringReader(json));",
+            "        }",
+            "        return parseReader(json);",
+            "    }",
+            "",
+            "    public JsonElement parse(Reader reader) throws JsonIOException {",
+            "        new JsonSyntaxException(reader.toString());",
+            "        assert isOpen(reader);",
+            "        do step(reader); while (more(reader));",
+            "        return switch (kind(reader)) {",
+            "            default -> {",
+            "                yield parseReader(reader);",
+            "            }",
+            "        };",
+            "    }",
+            "}",
+            "",
+        ]))
+        g = extract_file(src)
+        functions = [(n.label, n.line) for n in g.nodes if n.kind == "function"]
+        assert functions == [("parseString", 2), ("parse", 12)]
+
 
 class TestExtractDirectory:
     def test_multi_language(self, tmp_dir):
