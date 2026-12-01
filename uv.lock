@@ -2269,7 +2269,7 @@ requires-dist = [
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
     { name = "igraph", marker = "extra == 'graph'", specifier = ">=0.11" },
     { name = "leidenalg", marker = "extra == 'graph'", specifier = ">=0.10" },
-    { name = "litellm", marker = "python_full_version >= '3.10' and extra == 'litellm'", specifier = ">=1.97.0,<1.106.0" },
+    { name = "litellm", marker = "python_full_version >= '3.10' and extra == 'litellm'", specifier = ">=1.97.0,<1.112.0" },
     { name = "mcp", marker = "python_full_version >= '3.10' and extra == 'server'", specifier = ">=2.0" },
     { name = "tree-sitter", marker = "extra == 'ast'", specifier = ">=0.21" },
     { name = "tree-sitter-languages", marker = "extra == 'ast'", specifier = ">=1.10" },
