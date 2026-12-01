@@ -159,7 +159,8 @@ class TestExtractFile:
             "    public static JsonElement parseString(String json) {",
             "        if (json == null) {",
             '            throw new JsonSyntaxException("null");',
-            "        } else if (json.isEmpty()) {",
+            "        }",
+            "        else if (json.isEmpty()) {",
             "            return parseReader(new StringReader(json));",
             "        }",
             "        return parseReader(json);",
@@ -180,7 +181,7 @@ class TestExtractFile:
         ]))
         g = extract_file(src)
         functions = [(n.label, n.line) for n in g.nodes if n.kind == "function"]
-        assert functions == [("parseString", 2), ("parse", 11)]
+        assert functions == [("parseString", 2), ("parse", 12)]
 
 
 class TestExtractDirectory:
