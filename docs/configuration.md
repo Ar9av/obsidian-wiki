@@ -150,7 +150,7 @@ Install: clone [PageIndex](https://github.com/VectifyAI/PageIndex), create a ven
 
 ## URL ingest (optional)
 
-When the `firecrawl` CLI isn't installed, `/ingest-url` reads PDFs and JavaScript-rendered pages with the [SpecStream Extract API](https://specstream.ai/extract-api) if `SPECSTREAM_API_KEY` is set, and otherwise falls back to [Jina Reader](https://jina.ai/reader), which works without a key at a low rate limit. Word and Excel links are read by the SpecStream Extract API only, with or without `firecrawl`. See `skills/wiki-ingest/references/url-sources.md`.
+When the `firecrawl` CLI isn't installed, `/ingest-url` reads PDFs and JavaScript-rendered pages with the [SpecStream Extract API](https://specstream.ai/extract-api) if `SPECSTREAM_API_KEY` is set, and otherwise falls back to [Jina Reader](https://jina.ai/reader), which works without a key at a low rate limit. Word and Excel links take the same route without the Jina step. See `skills/wiki-ingest/references/url-sources.md`.
 
 | Variable | What it does | Default |
 |---|---|---|
