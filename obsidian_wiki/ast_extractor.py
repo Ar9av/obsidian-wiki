@@ -160,9 +160,9 @@ LANGUAGES: list[LangSpec] = [
         extensions=(".go",),
         class_pat=r"^type\s+(\w+)\s+struct",
         func_pat=r"^func\s+(?:\([^)]+\)\s+)?(\w+)\s*\(",
-        import_pats=(r'^import\s+(?:[\w.]+\s+)?"([\w./]+)"',),
+        import_pats=(r'^import\s+(?:[\w.]+\s+)?"([^"\s]+)"',),
         import_block_open=r"^import\s*\(",
-        import_block_pat=r'^\s*(?:[\w.]+\s+)?"([\w./]+)"',
+        import_block_pat=r'^\s*(?:[\w.]+\s+)?"([^"\s]+)"',
     ),
     LangSpec(
         name="rust",
@@ -366,7 +366,12 @@ def extract_file(path: Path, root: Path | None = None) -> Graph:
         for pat in import_pats:
             m = re.search(pat, subject)
             if m:
-                target = m.group(1).split(".")[0].split("/")[-1].split("::")[0]
+                target = m.group(1)
+                if spec.name == "go":
+                    # Go paths start with a host and may end in a major version:
+                    # github.com/go-chi/chi/v5 -> chi, gopkg.in/yaml.v3 -> yaml
+                    target = re.sub(r"[./]v\d+$", "", target).split("/")[-1]
+                target = target.split(".")[0].split("/")[-1].split("::")[0]
                 if target:
                     nid = f"import::{target}"
                     if not any(n.id == nid for n in graph.nodes):

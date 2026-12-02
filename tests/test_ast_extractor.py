@@ -165,7 +165,34 @@ class TestExtractFile:
         ]))
         g = extract_file(src)
         imports = {n.label for n in g.nodes if n.kind == "import"}
-        assert imports == {"fmt", "embed", "github", "strings"}
+        assert imports == {"fmt", "embed", "pflag", "strings"}
+
+    def test_go_import_labels_name_the_package(self, tmp_path):
+        src = tmp_path / "deps.go"
+        src.write_text("\n".join([
+            "package p",
+            "",
+            'import "github.com/spf13/cobra"',
+            "",
+            "import (",
+            '\t"net/http"',
+            '\t"github.com/go-chi/chi/v5"',
+            '\t"github.com/hashicorp/go-multierror"',
+            '\t"golang.org/x/net/context"',
+            '\t"gopkg.in/yaml.v3"',
+            '\t"github.com/nats-io/nats.go"',
+            ")",
+            "",
+        ]))
+        g = extract_file(src)
+        assert {n.label for n in g.nodes if n.kind == "import"} == {
+            "cobra", "http", "chi", "go-multierror", "context", "yaml", "nats"}
+
+    def test_relative_js_import_is_still_not_a_dependency(self, tmp_path):
+        src = tmp_path / "a.js"
+        src.write_text("import x from './utils'\nimport y from 'react'\n")
+        g = extract_file(src)
+        assert {n.label for n in g.nodes if n.kind == "import"} == {"react"}
 
     def test_go_import_group_on_one_line(self, tmp_path):
         src = tmp_path / "one.go"
