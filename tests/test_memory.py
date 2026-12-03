@@ -363,6 +363,41 @@ def test_hot_has_the_four_documented_sections(vault: Path) -> None:
     assert "generated_by: obsidian-wiki memory hot" in text
 
 
+_LONG_LINK_TODO = (
+    "Review the draft outline and then decide whether to merge the notes about "
+    "the garden project into [[Some Page]] before the end of the month"
+)
+
+
+def test_hot_thread_truncation_never_leaves_an_unclosed_wikilink(vault: Path) -> None:
+    mem.add_todo(vault, _LONG_LINK_TODO)
+    mem.add_todo(vault, "Short follow-up: see [[Some Page]] for details")
+    mem.rebuild_hot(vault)
+    text = (vault / "hot.md").read_text(encoding="utf-8")
+    assert text.count("[[") == text.count("]]")
+    assert "- **t2** Short follow-up: see [[Some Page]] for details" in text
+    assert "into... (touched" in text
+
+
+@pytest.mark.parametrize("pad", range(95, 112))
+def test_shorten_thread_text_balances_links_at_every_cut_position(pad: int) -> None:
+    text = "x" * pad + " [[Some Page]] and then a lot more words after the link"
+    out = mem._shorten_thread_text(text)
+    assert out.count("[[") == out.count("]]")
+    assert len(out) <= 113
+
+
+def test_shorten_thread_text_keeps_a_leading_link_whole() -> None:
+    text = "[[" + "A very long page title " * 6 + "]] trailing"
+    out = mem._shorten_thread_text(text)
+    assert out.startswith("[[") and "]]" in out and out.endswith("...")
+
+
+def test_shorten_thread_text_leaves_short_and_plain_text_alone() -> None:
+    assert mem._shorten_thread_text("see [[A]]") == "see [[A]]"
+    assert mem._shorten_thread_text("w " * 100).endswith("...")
+
+
 def test_hot_preserves_key_takeaways_across_a_rebuild(vault: Path) -> None:
     """The one LLM-owned slot: mechanical rebuilds must not erase it."""
     mem.rebuild_hot(vault, takeaways="Retrieval is lexical only; precision is the weak metric.")

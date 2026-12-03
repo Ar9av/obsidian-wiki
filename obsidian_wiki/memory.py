@@ -1197,6 +1197,30 @@ def takeaways_revision(vault: Path) -> str:
     return _takeaways_revision(text)
 
 
+_THREAD_TEXT_LIMIT = 110
+
+
+def _shorten_thread_text(text: str, limit: int = _THREAD_TEXT_LIMIT) -> str:
+    """Shorten thread text for hot.md without leaving a half-open ``[[wikilink]]``.
+
+    A cut inside ``[[...]]`` would leave an unclosed link that swallows the lines
+    after it, so the cut backs up to just before that link. When the link is the
+    whole head of the text (nothing would be left), keep it intact instead.
+    """
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    open_at = cut.rfind("[[")
+    if open_at > cut.rfind("]]"):
+        head = cut[:open_at].rstrip()
+        if head:
+            cut = head
+        else:
+            close_at = text.find("]]", open_at)
+            return text[: close_at + 2] + "..." if close_at != -1 else text[:open_at].rstrip() + "..."
+    return cut.rstrip() + "..."
+
+
 def build_hot(
     vault: Path,
     *,
@@ -1247,7 +1271,7 @@ def build_hot(
 
     def _render(act: list, con: list, thr: list, take: str) -> str:
         thread_lines = [
-            f"- **{t.id}** {t.text if len(t.text) <= 110 else t.text[:109].rstrip() + '...'}"
+            f"- **{t.id}** {_shorten_thread_text(t.text)}"
             + (f" — {t.origin}" if t.origin else "")
             + f" (touched {t.touched})"
             for t in thr
