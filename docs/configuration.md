@@ -261,6 +261,24 @@ To promote everything waiting there:
 
 The directory is created automatically by `wiki-setup`. The path is configurable via `OBSIDIAN_RAW_DIR`.
 
+### Task subfolders
+
+Give each task its own folder — `_raw/soc2/`, `_raw/hosted-proxy/` — and let every agent working on it read and write notes there as shared scratch memory. An optional `_index.md` per folder summarises where the task stands; keep it current as you go. `wiki-ingest` reads the folder's notes but never treats `_index.md` as a source, and the expiry sweep never touches it.
+
+### Expiry
+
+A draft can opt in to cleanup with a bare-date `expires: YYYY-MM-DD` key in its frontmatter. Notes without one never expire. `obsidian-wiki raw-expire` lists unpromoted notes whose date has passed (a note expires the day *after* its date); `--apply` moves them to `_raw/_expired/`, keeping their task subfolder, and `--delete` removes them instead. Notes already moved to `_raw/_archived/` or recorded in `.manifest.json` are skipped, so a promoted note is never swept.
+
+To run it on a schedule, add a cron line (set `RAW_EXPIRE_DELETE=1` to delete rather than archive):
+
+```cron
+0 3 * * * /bin/bash /path/to/obsidian-wiki/scripts/raw-expire.sh >> /tmp/obsidian-wiki-raw-expire.log 2>&1
+```
+
+### Promotion stays manual
+
+Nothing promotes `_raw/` notes on its own. They reach the wiki only when you ask (`/wiki-ingest promote my raw pages`, or name a task folder). Expiry is the other way out: a note that was never promoted by its date is archived or deleted, not ingested.
+
 ### Browser capture extension
 
 This repo includes a zero-build Chrome extension at [`extensions/brain/`](../extensions/brain/) for saving web pages and selected text straight into `_raw/`, and for filling web forms from the vault.

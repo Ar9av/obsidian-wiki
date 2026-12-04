@@ -31,6 +31,10 @@ sources:
 ---
 ```
 
+Optional: `expires: YYYY-MM-DD` marks a draft as disposable. If it is still unpromoted after that date,
+`obsidian-wiki raw-expire` archives it to `_raw/_expired/` (or deletes it). Omit it for notes meant to stay.
+Notes for a longer task can live in `_raw/<task>/` instead of the top level.
+
 ## Body: Finding Block
 
 For bugs and fixes:
