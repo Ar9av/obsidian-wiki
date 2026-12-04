@@ -641,6 +641,8 @@ With `WIKI_STAGED_WRITES=true`, skills write pages into `_staging/` for review i
 | `staging promote <path>` | Move a staged page to its live path |
 | `staging discard <path>` | Move a staged file back to `_raw/rejected-…` |
 
+`raw-expire [--apply] [--delete] [--json]` sweeps `_raw/` for unpromoted notes whose frontmatter `expires: YYYY-MM-DD` has passed: dry run by default, `--apply` moves them to `_raw/_expired/<task>/…`, `--delete` removes them. `_raw/_archived/`, manifest-ingested notes and each folder's `_index.md` are skipped. See [`_raw/` staging directory](configuration.md#_raw-staging-directory); `scripts/raw-expire.sh` is the cron wrapper.
+
 ```bash
 obsidian-wiki staging list --json
 

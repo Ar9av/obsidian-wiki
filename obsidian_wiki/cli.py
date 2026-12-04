@@ -2220,6 +2220,27 @@ def cmd_staging(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_raw_expire(args: argparse.Namespace) -> int:
+    """Archive (or delete) unpromoted `_raw/` notes whose `expires:` date has passed."""
+    from obsidian_wiki import clock
+    from obsidian_wiki.raw import sweep
+
+    vault = _resolve_command_vault(args.vault)
+    if vault is None:
+        return 1
+    today = args.today or clock.today(clock.wiki_timezone(vault))
+    results = sweep(vault, today, apply=args.apply, delete=args.delete, raw_dir=args.raw_dir)
+    if args.json:
+        payload = {"today": today, "applied": args.apply, "expired": [r.as_dict() for r in results]}
+        print(json.dumps(payload, indent=2) if args.pretty else json.dumps(payload))
+        return 0
+    verb = {True: "deleted", False: "archived"}[args.delete] if args.apply else "would " + ("delete" if args.delete else "archive")
+    for r in results:
+        print(f"{verb}  {r.path}  (expired {r.expires})" + (f" -> {r.dest}" if r.dest else ""))
+    print(f"{len(results)} expired note(s)" + ("" if args.apply or not results else " (dry run; pass --apply)"))
+    return 0
+
+
 def cmd_lint(args: argparse.Namespace) -> int:
     from obsidian_wiki.lint import lint_vault
 
@@ -3946,6 +3967,19 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     st.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
     st.set_defaults(func=cmd_staging)
+
+    rx = sub.add_parser(
+        "raw-expire",
+        help="archive (or delete) unpromoted _raw/ notes past their `expires:` date; dry run unless --apply",
+    )
+    rx.add_argument("--vault", dest="vault", help="vault path (defaults via CWD .env, then global config)")
+    rx.add_argument("--apply", action="store_true", help="act on expired notes (default: only list them)")
+    rx.add_argument("--delete", action="store_true", help="delete instead of moving to _raw/_expired/")
+    rx.add_argument("--today", metavar="YYYY-MM-DD", help="override today's date (testing)")
+    rx.add_argument("--raw-dir", default="_raw", help="staging directory inside the vault (OBSIDIAN_RAW_DIR)")
+    rx.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    rx.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
+    rx.set_defaults(func=cmd_raw_expire)
 
     dr = sub.add_parser(
         "doctor",

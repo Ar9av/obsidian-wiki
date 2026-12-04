@@ -73,7 +73,7 @@ Process draft pages from the `_raw/` staging directory inside the vault. Use whe
 - The user says "process my drafts", "promote my raw pages", or drops files into `_raw/`
 - After a paste-heavy session where notes were captured quickly without structure
 
-In raw mode, each file in `OBSIDIAN_VAULT_PATH/_raw/` (or `OBSIDIAN_RAW_DIR`) is treated as a source. After promoting a file to a proper wiki page, **move the original into `_raw/_archived/`** (same filename, creating the directory if it doesn't exist) instead of deleting it. Never leave promoted files at the top level of `_raw/` — they'll be double-processed on the next run; moving them into `_raw/_archived/` keeps them out of that scan while preserving the original draft.
+In raw mode, each file in `OBSIDIAN_VAULT_PATH/_raw/` (or `OBSIDIAN_RAW_DIR`) is treated as a source. Task subfolders (`_raw/<task>/`) count too, but a folder's `_index.md` is a task summary, not a source: skip it. Promote only what the user asked for (everything, or the named task folder); never promote on your own, and leave `_raw/_expired/` alone. After promoting a file to a proper wiki page, **move the original into `_raw/_archived/`** (same filename, creating the directory if it doesn't exist) instead of deleting it. Never leave promoted files at the top level of `_raw/` — they'll be double-processed on the next run; moving them into `_raw/_archived/` keeps them out of that scan while preserving the original draft.
 
 This keeps faith with the "immutable raw layer" principle in `llm-wiki/SKILL.md`: even though `_raw/` drafts aren't Layer 1 sources, some have no other copy (e.g. a quick-capture finding typed straight into `_raw/` with no external document behind it), so the promoted file is the only record once it leaves the staging directory.
 
@@ -96,7 +96,7 @@ That CLI writes YAML `snapshots:` as a quoted wikilink **list** with display tex
 
 The pending `_raw/` path (before archive) is staging — never leave it as YAML `sources:` on a live page.
 
-**Move safety:** Only move the specific file that was just promoted. Before moving, verify the resolved path is inside `$OBSIDIAN_VAULT_PATH/_raw/` — never touch files outside this directory. Never use wildcards or recursive operations (`rm -rf`, `mv *`). Move one file at a time by its exact path into `_raw/_archived/`, preserving its filename. If a file of the same name already exists there, append a numeric suffix rather than overwriting.
+**Move safety:** Only move the specific file that was just promoted. Before moving, verify the resolved path is inside `$OBSIDIAN_VAULT_PATH/_raw/` — never touch files outside this directory. Never use wildcards or recursive operations (`rm -rf`, `mv *`). Move one file at a time by its exact path into `_raw/_archived/`, preserving its filename (and its task subfolder, e.g. `_raw/_archived/soc2/<filename>`; the snapshot paths below then carry that subfolder). If a file of the same name already exists there, append a numeric suffix rather than overwriting.
 
 ## The Ingest Process
 
