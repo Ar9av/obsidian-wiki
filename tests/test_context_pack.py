@@ -466,3 +466,20 @@ def test_pack_shows_validity_window_and_successor(tmp_path: Path) -> None:
     assert "Superseded by: [[auth-v2]]" in markdown
     login_block = markdown.split("## Login", 1)[1]
     assert "Valid:" not in login_block.split("---", 1)[0]
+
+
+def test_topic_matches_simple_word_variants(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    write_note(vault, "pricing.md", "# Pricing plan\n\nHosted plan is $8 per month, billed through Stripe Checkout.\n")
+    for topic in ("hosted", "hosting cost", "how much does hosting cost", "hosts"):
+        assert [page.path for page, _ in rank_pages(load_pages(vault), topic)] == ["pricing.md"], topic
+
+
+def test_acronyms_are_not_stemmed_and_exact_title_still_wins(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    write_note(vault, "aws.md", "# AWS\n\nAccount layout and IAM roles.\n")
+    write_note(vault, "aw.md", "# Aw shucks\n\nUnrelated note about aw.\n")
+    write_note(vault, "governance.md", "# AI Governance\n\nPolicies for model use.\n")
+    write_note(vault, "governing.md", "# Governing boards\n\nGovernance of committees, not AI.\n")
+    assert [page.path for page, _ in rank_pages(load_pages(vault), "AWS")] == ["aws.md"]
+    assert rank_pages(load_pages(vault), "AI Governance")[0][0].path == "governance.md"
