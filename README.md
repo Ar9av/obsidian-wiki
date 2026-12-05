@@ -1,3 +1,4 @@
+<p align="center"><img src="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/assets/logo.png" alt="obsidian-wiki logo" width="96" height="96"></p>
 <h1 align="center">obsidian-wiki</h1>
 <!-- mcp-name: io.github.Ar9av/obsidian-wiki -->
 
