@@ -210,8 +210,22 @@ def load_pages(vault: Path, *, public_only: bool = False) -> list[PageRecord]:
     return pages
 
 
+def _stem(raw: str) -> str:
+    """Strip one common English suffix so "hosting", "hosted" and "hosts" all become "host".
+
+    Scoring matches terms as substrings, so a stem also finds every longer variant in the note.
+    A stem must keep four letters, so short words and acronyms (AWS, APIs, "does") stay whole.
+    """
+    # ponytail: naive suffix strip, no Porter rules; "running" -> "runn" misses "run". Swap in a real stemmer if recall needs it.
+    word = raw.casefold()
+    for suffix in ("ing", "ed", "es", "s"):
+        if word.endswith(suffix) and not word.endswith("ss") and len(word) - len(suffix) >= 4:
+            return word[: -len(suffix)]
+    return word
+
+
 def _terms(topic: str) -> tuple[str, ...]:
-    return tuple(token for token in (raw.casefold() for raw in _TOKEN_RE.findall(topic)) if token and token not in _STOP_WORDS)
+    return tuple(_stem(raw) for raw in _TOKEN_RE.findall(topic) if raw and raw.casefold() not in _STOP_WORDS)
 
 
 def _topic_score(page: PageRecord, topic: str, terms: Iterable[str]) -> float:
