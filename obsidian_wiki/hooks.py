@@ -31,6 +31,7 @@ HOOKS = (
     ("UserPromptSubmit", "wiki-prompt-recall.sh"),
     ("PreCompact", "wiki-precompact-capture.sh"),
     ("Stop", "wiki-stop-capture.sh"),
+    ("Stop", "wiki-auto-sync.sh"),
 )
 #: Installed only when asked for by name (``--only``). Per-prompt recall adds
 #: context to every turn, so it is the user's call, not a default.

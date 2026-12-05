@@ -74,7 +74,7 @@ Two keys sit in the frontmatter of the root `index.md` rather than in a config f
 
 ![Session lifecycle](images/memory-session-lifecycle.png)
 
-Two Claude Code hooks bracket a session. Register them with `obsidian-wiki hooks install`; check them with `hooks status` or `doctor`. `wiki-session-recap.sh` runs at SessionStart and injects the owner profile, open threads, and recent vault activity. `wiki-stop-capture.sh` runs at Stop and nudges a quick capture when the session changed anything. `wiki-precompact-capture.sh` runs at PreCompact and asks the compaction summary to keep capture candidates (`WIKI_PRECOMPACT_CAPTURE=off` disables it). `wiki-prompt-recall.sh` is opt-in (`hooks install --only UserPromptSubmit`): it adds the few notes relevant to each prompt, or nothing.
+Two Claude Code hooks bracket a session. Register them with `obsidian-wiki hooks install`; check them with `hooks status` or `doctor`. `wiki-session-recap.sh` runs at SessionStart and injects the owner profile, open threads, and recent vault activity. `wiki-stop-capture.sh` runs at Stop and nudges a quick capture when the session changed anything. `wiki-precompact-capture.sh` runs at PreCompact and asks the compaction summary to keep capture candidates (`WIKI_PRECOMPACT_CAPTURE=off` disables it). `wiki-auto-sync.sh` runs at Stop and syncs a vault that has a git remote; the recap hook pulls before it reads (see [Syncing your vault to GitHub](#syncing-your-vault-to-github); `OBSIDIAN_AUTO_SYNC=off` disables it). `wiki-prompt-recall.sh` is opt-in (`hooks install --only UserPromptSubmit`): it adds the few notes relevant to each prompt, or nothing.
 
 | Variable | What it does | Default |
 |---|---|---|
@@ -313,7 +313,18 @@ wiki-sync            # alias added by setup
 obsidian-wiki sync   # or call it directly
 ```
 
-Each run stages all changes, commits as `sync 2026-07-30 14:00`, and pushes.
+Each run stages all changes, commits as `sync 2026-07-30 14:00`, pulls what other machines pushed, and pushes. A push that loses a race with another machine fetches and tries again.
+
+**Several machines or agents on one vault.** Notes merge by the same rules as the hosted hub (`obsidian_wiki/merge.py`, installed as a git merge driver in the clone's `.git/info/attributes`, so no file of yours changes):
+
+- edits in different paragraphs merge; bullets added at the same spot by different writers are all kept;
+- frontmatter merges key by key: `updated` / `lifecycle_changed` take the later value, `tags` / `sources` / `aliases` take the union;
+- `log.md`, `_meta/todos.md` and `journal/` keep every append; `index.md`, `hot.md` and `_insights.md` take the side being merged in (they are rebuilt anyway), except `## Key Takeaways` in `hot.md`, which merges like a note;
+- the same lines changed two ways: the pushed note stays and this machine's text lands beside it as `note.sync-conflict-<host>-<id>-<time>.md`, committed and pushed like any note. Keep what you want in the note, delete the copy, sync. Sync never stalls on a conflict.
+
+Edits on touching lines count as the same place, as in git; keep paragraphs apart with a blank line.
+
+**Sync from Claude Code hooks.** `obsidian-wiki hooks install` also registers `wiki-auto-sync.sh`. The recap hook syncs at SessionStart before it reads memory (so notes from other machines are there); at Stop, after every turn, it syncs in the background (so captures and memory updates go out). It only acts on a vault with a git remote; turns that end together queue on a lock; it never fails the session and logs to `<vault>/.git/obsidian-wiki-sync.log`. Turn it off with `OBSIDIAN_AUTO_SYNC=off` in the environment or the global config.
 
 **Configure it later, or by hand:**
 

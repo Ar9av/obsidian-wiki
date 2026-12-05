@@ -245,7 +245,7 @@ def test_edits_on_both_sides_meet(tmp_path, remote):
     assert vault_sync.pull_and_push(server) == (0, "wiki-sync: up to date")
 
 
-def test_a_conflict_keeps_both_sides_and_pushes_nothing(tmp_path, remote):
+def test_a_conflict_keeps_both_sides_as_a_conflict_copy(tmp_path, remote):
     server = tmp_path / "server"
     vault_sync.bootstrap_remote(server, str(remote))
     laptop = _laptop(tmp_path, remote)
@@ -256,12 +256,13 @@ def test_a_conflict_keeps_both_sides_and_pushes_nothing(tmp_path, remote):
     (server / "concepts" / "raft.md").write_text("Raft, server.\n", encoding="utf-8")
 
     code, message = vault_sync.pull_and_push(server)
-    assert code == 1 and "conflict" in message
-    # Rebase aborted: the server's edit is committed locally, not lost or half-merged.
+    assert code == 0 and "conflict cop" in message, message
+    # The pushed note stays; the server's text is beside it as a conflict copy, pushed too. Nothing stalls.
     assert not (server / ".git" / "rebase-merge").exists()
-    assert (server / "concepts" / "raft.md").read_text() == "Raft, server.\n"
-    assert "server" in _git(server, "log", "-1", "--format=%s")
-    assert _git(remote, "show", "HEAD:concepts/raft.md") == "Raft, laptop.\n"
+    assert (server / "concepts" / "raft.md").read_text() == "Raft, laptop.\n"
+    copies = list((server / "concepts").glob("raft.sync-conflict-*.md"))
+    assert len(copies) == 1 and copies[0].read_text() == "Raft, server.\n"
+    assert _git(remote, "show", f"HEAD:concepts/{copies[0].name}") == "Raft, server.\n"
 
 
 def test_credentials_in_a_remote_url_are_redacted():
@@ -286,3 +287,20 @@ def test_server_clones_on_boot_and_pushes_a_write_at_shutdown(tmp_path, monkeypa
         assert status["enabled"] and status["interval"] == 3600
     assert "Epidemic broadcast." in _git(remote, "show", "HEAD:concepts/gossip.md")
     assert ".memory.lock" not in _git(remote, "ls-tree", "-r", "--name-only", "HEAD")
+
+
+def test_the_git_sync_route_runs_under_the_servers_sync_locks(tmp_path, monkeypatch):
+    server = _load_server(monkeypatch, tmp_path, WIKI_API_KEY=WRITE)
+    from fastapi.testclient import TestClient
+
+    seen = {}
+
+    def fake(vault, lock=None, **_):
+        seen["lock"] = lock
+        return 0, "wiki-sync: up to date"
+
+    monkeypatch.setattr(server.vault_sync, "pull_and_push", fake)
+    with TestClient(server.app) as client:
+        response = client.post("/v1/git/sync", headers={"authorization": f"Bearer {WRITE}"})
+    assert response.status_code == 200 and response.json() == {"message": "wiki-sync: up to date"}
+    assert seen["lock"] is server._tree_lock and server._SYNC_STATE["ok"] is True

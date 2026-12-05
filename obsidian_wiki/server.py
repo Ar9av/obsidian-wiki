@@ -1271,12 +1271,11 @@ def http_job_start(body: JobRequest) -> dict[str, Any]:
 
 @app.post("/v1/git/sync", dependencies=[Depends(require_write_key)])
 def http_git_sync() -> dict[str, Any]:
-    from obsidian_wiki.sync import run_sync
-
-    code, message = run_sync(VAULT)
-    if code:
-        raise HTTPException(409, message)
-    return {"message": message}
+    # Through sync_once: the same run lock and tree lock as the background loop and page writes.
+    state = sync_once()
+    if not state.get("ok"):
+        raise HTTPException(409, state.get("message"))
+    return {"message": state.get("message")}
 
 
 @app.get("/v1/oauth/clients", dependencies=[Depends(require_write_key)])

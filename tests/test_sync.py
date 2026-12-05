@@ -196,7 +196,7 @@ class TestRunSync:
         run_sync(vault)
         code, message = run_sync(vault)
         assert code == 0
-        assert "nothing to commit" in message
+        assert "up to date" in message
 
 
 class TestRunUndo:
@@ -259,7 +259,7 @@ def test_sync_resolves_a_named_vault(tmp_path, monkeypatch, capsys):
     (tmp_path / "config.work").write_text(f'OBSIDIAN_VAULT_PATH="{work}"\n', encoding="utf-8")
     monkeypatch.setattr(cli, "GLOBAL_CONFIG_DIR", tmp_path)
     seen = []
-    monkeypatch.setattr(sync, "run_sync", lambda path: (seen.append(path), (0, "ok"))[1])
+    monkeypatch.setattr(sync, "run_sync", lambda path, **_: (seen.append(path), (0, "ok"))[1])
 
     assert cli.cmd_sync(argparse.Namespace(vault="@work")) == 0
     assert seen == [work.resolve()]

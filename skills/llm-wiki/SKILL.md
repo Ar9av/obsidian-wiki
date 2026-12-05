@@ -657,6 +657,7 @@ The wiki is configured through environment variables (see `.env.example`). The o
 - `OPENCLAW_HOME` — Where to find OpenClaw data
 - `COPILOT_HISTORY_PATH` — Where to find Copilot session data
 - `OBSIDIAN_LINK_FORMAT` — Internal link syntax: `wikilink` (default) or `markdown`
+- `OBSIDIAN_AUTO_SYNC` — The Claude Code hooks sync a vault that has a git remote (pull at session start, push after every turn). `off`/`0`/`false`/`no` turns that off. Default: on.
 - `WIKI_TOKEN_WARN_THRESHOLD` — Emit a warning in `wiki-status` when the full-wiki token estimate exceeds this value (default: `100000`). Set to `0` to disable. See `wiki-status` for the token footprint report.
 - `WIKI_STAGED_WRITES` — When `true`, all LLM-written pages go to `_staging/<category>/` for human review before promotion. See `wiki-setup` and `wiki-stage-commit` for details.
 - `CODE_UNDERSTANDING_BACKEND` — how wiki-update understands a project before distilling: `auto` (CodeGraph when available, else builtin ast-extract + rg; default), `builtin`, `codegraph` (explicitly require; warn/error if unavailable), or `graphify` (read an existing `graphify-out/graph.json`; `auto` picks it after CodeGraph).
