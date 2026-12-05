@@ -126,3 +126,31 @@ def test_the_hook_syncs_once_per_vault_at_a_time_and_only_when_on(tmp_path, monk
     plain.mkdir()
     _git(plain, "init", "-q")
     assert cli._sync_from_hook(plain) == 0 and not (plain / ".git" / "obsidian-wiki-sync.log").exists()
+
+
+def test_two_machines_creating_the_same_note_get_a_conflict_copy_and_a_killed_rebase_is_undone(tmp_path):
+    one, two = _machines(tmp_path, ("one", "two"))
+    (one / "concepts").mkdir()
+    (two / "concepts").mkdir()
+    (one / "concepts" / "x.md").write_text("written on one\n")
+    (two / "concepts" / "x.md").write_text("written on two\n")
+    assert run_sync(one)[0] == 0
+    code, message = run_sync(two)
+    assert code == 0 and "conflict cop" in message, message
+    assert (two / "concepts" / "x.md").read_text() == "written on one\n"
+    copy = next((two / "concepts").glob("x.sync-conflict-*.md"))
+    assert copy.read_text() == "written on two\n"
+
+    # A sync killed mid-rebase leaves the clone rebasing; the next run aborts it and finishes.
+    assert run_sync(one)[0] == 0
+    (one / "same.md").write_text("title\nfrom one\nend\n")
+    assert run_sync(one)[0] == 0
+    (two / "same.md").write_text("title\nfrom two\nend\n")
+    _git(two, "add", "-A")
+    _git(two, "commit", "-q", "-m", "local")
+    _git(two, "fetch", "-q")
+    subprocess.run(["git", "-C", str(two), "-c", "merge.obsidian-wiki.driver=false", "rebase", "origin/main"], capture_output=True)
+    assert (two / ".git" / "rebase-merge").is_dir()
+    code, message = run_sync(two)
+    assert code == 0 and not (two / ".git" / "rebase-merge").exists(), message
+    assert any("from two" in p.read_text() for p in two.glob("same*.md"))

@@ -94,7 +94,7 @@ def _merge_key(key: str, o: Optional[str], a: Optional[str], b: Optional[str]) -
     return False, None
 
 
-def _merge_lines(base: str, current: str, incoming: str, union: bool) -> Optional[str]:
+def _merge_lines(base: str, current: str, incoming: str, union: bool, inserts: bool = True) -> Optional[str]:
     with tempfile.TemporaryDirectory() as tmp:
         files = []
         for name, text in (("current", current), ("base", base), ("incoming", incoming)):
@@ -109,6 +109,7 @@ def _merge_lines(base: str, current: str, incoming: str, union: bool) -> Optiona
     if result.returncode == 0:
         return text
     # Conflicts: fine only where both sides purely added lines (empty base section); keep both, current first.
+    # Not without a base (two writers creating the same note): there every line looks added.
     out: List[str] = []
     lines = text.splitlines(keepends=True)
     i = 0
@@ -130,7 +131,7 @@ def _merge_lines(base: str, current: str, incoming: str, union: bool) -> Optiona
             i += 1
         i += 1
         mine, original, theirs = sections
-        if original:
+        if original or not inserts:
             return None
         if mine and theirs and not mine[-1].endswith("\n"):
             mine[-1] += "\n"
@@ -145,9 +146,10 @@ def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
     if path in DERIVED:
         return incoming
     union = is_union(path)
+    inserts = base != ""  # git hands an empty base when both sides created the note
     (o_front, o_body), (a_front, a_body), (b_front, b_body) = _split(base), _split(current), _split(incoming)
     if a_front is None or b_front is None:
-        return _merge_lines(base, current, incoming, union)
+        return _merge_lines(base, current, incoming, union, inserts)
     front = {}
     for key in dict.fromkeys(list(a_front) + list(b_front)):
         ok, block = _merge_key(key, (o_front or {}).get(key), a_front.get(key), b_front.get(key))
@@ -155,7 +157,7 @@ def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
             return None
         if block is not None:
             front[key] = block
-    body = _merge_lines(o_body if o_front is not None else base, a_body, b_body, union)
+    body = _merge_lines(o_body if o_front is not None else base, a_body, b_body, union, inserts)
     if body is None:
         return None
     return "---\n" + "\n".join(front.values()) + "\n---\n" + body

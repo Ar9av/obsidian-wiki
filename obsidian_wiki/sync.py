@@ -320,6 +320,10 @@ def pull_and_push(vault_path: Path, lock=None, label: str | None = "server") -> 
         return 1, "wiki-sync: vault has no origin remote"
     _ensure_excludes(vault_path)
     _ensure_merge_rules(vault_path)
+    if _rebasing(vault_path):
+        # A run killed mid-rebase (a hook timeout, a closed laptop) left it half done: start over.
+        # The abort puts back the local commits, so nothing is lost.
+        _git(vault_path, "rebase", "--abort")
 
     with guard():
         add = _stage(vault_path)

@@ -1438,7 +1438,7 @@ def cmd_undo(args: argparse.Namespace) -> int:
     return code
 
 
-def _sync_from_hook(vault: Path) -> int:
+def _sync_from_hook(vault: Path, wait: float = 300) -> int:
     """`sync --hook`: what the auto-sync hook runs. Quiet, one run per vault at a
     time, and never a failure: the agent's session must not break over sync."""
     from obsidian_wiki.cache import advisory_lock
@@ -1451,7 +1451,7 @@ def _sync_from_hook(vault: Path) -> int:
     try:
         if log.is_file() and log.stat().st_size > 1_000_000:
             log.unlink()  # ponytail: drop the log past 1 MB; rotate if older runs ever matter
-        with advisory_lock(vault / ".git" / "obsidian-wiki-sync.lock", timeout=300, stale_after=900):
+        with advisory_lock(vault / ".git" / "obsidian-wiki-sync.lock", timeout=wait, stale_after=300):
             code, message = run_sync(vault)
     except Exception as exc:  # a lock timeout or git crash is logged, never raised into the session
         message = f"wiki-sync: {exc}"
@@ -1466,9 +1466,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
     if getattr(args, "hook", False):
         if args.vault and args.vault.startswith("@"):
             context = _resolve_schema_command_context(args.vault)
-            return _sync_from_hook(context[0]) if context else 0
+            return _sync_from_hook(context[0], args.wait) if context else 0
         vault_str = resolve_vault_path(args.vault)
-        return _sync_from_hook(Path(vault_str).expanduser()) if vault_str else 0
+        return _sync_from_hook(Path(vault_str).expanduser(), args.wait) if vault_str else 0
     if args.vault and args.vault.startswith("@"):
         context = _resolve_schema_command_context(args.vault)
         if context is None:
@@ -3745,6 +3745,8 @@ def build_parser() -> argparse.ArgumentParser:
     syp.add_argument("--vault", metavar="PATH", help="vault path or @name (a named vault from config.<name>)")
     syp.add_argument("--hook", action="store_true",
                      help="run from the auto-sync hook: quiet, waits for a running sync, never fails; logs to .git/obsidian-wiki-sync.log")
+    syp.add_argument("--wait", type=float, default=300, metavar="SECONDS",
+                     help="with --hook: how long to wait for a sync already running on this vault (default 300)")
     syp.set_defaults(func=cmd_sync)
 
     udp = sub.add_parser("undo", help="revert the vault's last git commit (or --pending changes); never pushes")

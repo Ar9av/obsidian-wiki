@@ -27,6 +27,8 @@ fi
 if [[ "$EVENT" == "Stop" ]]; then
   nohup "${runner[@]}" sync --hook >/dev/null 2>&1 &
 else
-  "${runner[@]}" sync --hook >/dev/null 2>&1 || true
+  # In the foreground, under Claude Code's hook timeout: if another sync holds the vault, skip after
+  # 20 s (the turn's Stop sync catches up). A run killed mid-way is undone by the next one.
+  "${runner[@]}" sync --hook --wait 20 >/dev/null 2>&1 || true
 fi
 exit 0

@@ -27,3 +27,9 @@ def test_log_keeps_every_append_and_index_takes_the_incoming_side():
     assert merge("log.md", "# Log\n", "# Log\n- a\n", "# Log\n- b\n") == "# Log\n- a\n- b\n"
     assert merge("journal/2026-01-01.md", "x\n", "x\ny\n", "x\nz\n") == "x\ny\nz\n"
     assert merge("index.md", "old\n", "mine\n", "theirs\n") == "theirs\n"
+
+
+def test_two_writers_creating_the_same_note_conflict_instead_of_being_joined():
+    assert merge("concepts/x.md", "", "mine\n", "theirs\n") is None
+    assert merge("concepts/x.md", "", "same\n", "same\n") == "same\n"
+    assert merge("log.md", "", "- a\n", "- b\n") == "- a\n- b\n"
