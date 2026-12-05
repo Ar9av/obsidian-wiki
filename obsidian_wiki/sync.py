@@ -121,8 +121,10 @@ def _stage(vault_path: Path) -> subprocess.CompletedProcess:
     return _git(vault_path, "reset", "-q", "--", *paths) if paths else add
 
 
-def run_sync(vault_path: Path) -> tuple[int, str]:
-    """Commit and push any pending vault changes. Returns (exit_code, message)."""
+def run_sync(vault_path: Path, wait: float = 300) -> tuple[int, str]:
+    """Commit and push any pending vault changes. Returns (exit_code, message).
+
+    `wait` caps how long to queue behind another sync of the same vault."""
     if not vault_path.is_dir():
         return 1, f"wiki-sync: vault not found at '{vault_path}'"
     if not (vault_path / ".git").is_dir():
@@ -131,7 +133,7 @@ def run_sync(vault_path: Path) -> tuple[int, str]:
         # Commit, bring in what other machines and agents pushed (merged by the wiki rules), push.
         from obsidian_wiki.memory import memory_lock
 
-        return pull_and_push(vault_path, lock=lambda: memory_lock(vault_path, timeout=60), label=None)
+        return pull_and_push(vault_path, lock=lambda: memory_lock(vault_path, timeout=60), label=None, wait=wait)
 
     add = _stage(vault_path)
     if add.returncode != 0:
@@ -292,13 +294,14 @@ def _settle_rebase(vault_path: Path) -> list[str]:
                 _git(vault_path, "checkout", "--ours" if "2" in have else "--theirs", "--", path)
                 _git(vault_path, "add", "--", path)
         step = _git(vault_path, "-c", "core.editor=true", "rebase", "--continue")
-        if step.returncode != 0 and _rebasing(vault_path) and not _git(vault_path, "ls-files", "-u").stdout:
+        if (step.returncode != 0 and _rebasing(vault_path) and not _git(vault_path, "ls-files", "-u").stdout
+                and _git(vault_path, "diff", "--cached", "--quiet", "HEAD").returncode == 0):
             _git(vault_path, "rebase", "--skip")  # the commit became empty once resolved
     _git(vault_path, "rebase", "--abort")
     raise RuntimeError("the rebase did not finish")
 
 
-def pull_and_push(vault_path: Path, lock=None, label: str | None = "server") -> tuple[int, str]:
+def pull_and_push(vault_path: Path, lock=None, label: str | None = "server", wait: float = 300) -> tuple[int, str]:
     """Commit local changes, rebase onto the remote, push. Returns (exit_code, message).
 
     `lock` is a context-manager factory held around the steps that touch the
@@ -313,28 +316,44 @@ def pull_and_push(vault_path: Path, lock=None, label: str | None = "server") -> 
     """
     from contextlib import nullcontext
 
-    guard = lock or nullcontext
+    from obsidian_wiki.cache import AdvisoryLockTimeout, advisory_lock
+
     if not (vault_path / ".git").is_dir():
         return 1, "wiki-sync: vault is not a git repo"
     if get_remote(vault_path) is None:
         return 1, "wiki-sync: vault has no origin remote"
+    # One sync per vault at a time across processes (hooks, CLI, server); `lock` guards the tree within one.
+    try:
+        with advisory_lock(vault_path / ".git" / "obsidian-wiki-sync.lock", timeout=wait, stale_after=300):
+            return _pull_and_push(vault_path, lock or nullcontext, label)
+    except AdvisoryLockTimeout:
+        return 1, "wiki-sync: another sync of this vault is running; try again shortly"
+
+
+def _commit_pending(vault_path: Path, label: str | None) -> str | None:
+    """Stage and commit what is in the tree; an error message, or None."""
+    add = _stage(vault_path)
+    if add.returncode != 0:
+        return f"wiki-sync: git add failed: {add.stderr.strip()}"
+    if _git(vault_path, "diff", "--cached", "--quiet").returncode != 0:
+        message = f"sync {datetime.now():%Y-%m-%d %H:%M}" + (f" ({label})" if label else "")
+        commit = _git(vault_path, "commit", "-q", "-m", message)
+        if commit.returncode != 0:
+            return f"wiki-sync: git commit failed: {commit.stderr.strip()}"
+    return None
+
+
+def _pull_and_push(vault_path: Path, guard, label: str | None) -> tuple[int, str]:
     _ensure_excludes(vault_path)
     _ensure_merge_rules(vault_path)
-    if _rebasing(vault_path):
-        # A run killed mid-rebase (a hook timeout, a closed laptop) left it half done: start over.
-        # The abort puts back the local commits, so nothing is lost.
-        _git(vault_path, "rebase", "--abort")
-
     with guard():
-        add = _stage(vault_path)
-        if add.returncode != 0:
-            return 1, f"wiki-sync: git add failed: {add.stderr.strip()}"
-        committed = _git(vault_path, "diff", "--cached", "--quiet").returncode != 0
-        if committed:
-            message = f"sync {datetime.now():%Y-%m-%d %H:%M}" + (f" ({label})" if label else "")
-            commit = _git(vault_path, "commit", "-q", "-m", message)
-            if commit.returncode != 0:
-                return 1, f"wiki-sync: git commit failed: {commit.stderr.strip()}"
+        if _rebasing(vault_path):
+            # A run killed mid-rebase (a hook timeout, a closed laptop) left it half done: start over.
+            # The abort puts back the local commits, so nothing is lost.
+            _git(vault_path, "rebase", "--abort")
+        error = _commit_pending(vault_path, label)
+        if error:
+            return 1, error
 
     copies: list[str] = []
     # Another machine can push between our fetch and our push; then fetch, merge and try again.
@@ -350,8 +369,12 @@ def pull_and_push(vault_path: Path, lock=None, label: str | None = "server") -> 
 
         if remote_has_branch and has_head:
             with guard():
-                # --autostash: a write can land between the commit above and here.
-                rebase = _git(vault_path, "rebase", "-q", "--autostash", upstream)
+                # A write can land between the commit above and here: commit it too, so the rebase
+                # starts from a clean tree (an autostash that conflicts would be left half applied).
+                error = _commit_pending(vault_path, label)
+                if error:
+                    return 1, error
+                rebase = _git(vault_path, "rebase", "-q", upstream)
                 if rebase.returncode != 0:
                     try:
                         copies += _settle_rebase(vault_path)

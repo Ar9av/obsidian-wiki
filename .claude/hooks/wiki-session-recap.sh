@@ -70,16 +70,24 @@ VAULT="${VAULT/#\~/$HOME}"
 # Prefer the installed console script; fall back to the module so a checkout
 # without an activated venv still works.
 
-run_recap() {
-  local runner=()
-  if command -v obsidian-wiki >/dev/null 2>&1; then
-    runner=(obsidian-wiki)
-  elif command -v python3 >/dev/null 2>&1 && python3 -c "import obsidian_wiki" >/dev/null 2>&1; then
-    runner=(python3 -m obsidian_wiki.cli)
-  else
-    return 1
-  fi
+runner=()
+if command -v obsidian-wiki >/dev/null 2>&1; then
+  runner=(obsidian-wiki)
+elif command -v python3 >/dev/null 2>&1 && python3 -c "import obsidian_wiki" >/dev/null 2>&1; then
+  runner=(python3 -m obsidian_wiki.cli)
+fi
 
+# Pull what other machines and agents pushed before reading memory, so the
+# recap is current. Here rather than as its own SessionStart hook: hooks for one
+# event run in parallel, so a separate sync could land after the recap. Quiet
+# and capped at 20 s; does nothing without a git remote or with
+# OBSIDIAN_AUTO_SYNC=0. The Stop hook (wiki-auto-sync.sh) pushes after each turn.
+if [[ ${#runner[@]} -gt 0 && -d "$VAULT/.git" ]]; then
+  "${runner[@]}" sync --hook --wait 20 --vault "$VAULT" >/dev/null 2>&1 || true
+fi
+
+run_recap() {
+  [[ ${#runner[@]} -gt 0 ]] || return 1
   local cmd=("${runner[@]}" memory recap --vault "$VAULT"
              --max-words "$RECAP_MAX_WORDS" --min-confidence "$RECAP_MIN_CONFIDENCE")
   # Scope to the project being worked on, so a session about A does not get

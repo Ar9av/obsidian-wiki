@@ -28,7 +28,6 @@ from typing import Optional
 #: (event, script name) — the order they run in a session.
 HOOKS = (
     ("SessionStart", "wiki-session-recap.sh"),
-    ("SessionStart", "wiki-auto-sync.sh"),
     ("UserPromptSubmit", "wiki-prompt-recall.sh"),
     ("PreCompact", "wiki-precompact-capture.sh"),
     ("Stop", "wiki-stop-capture.sh"),

@@ -121,7 +121,7 @@ def test_uninstall_on_a_clean_home_is_a_noop(home: Path) -> None:
 
 def test_only_limits_the_action_to_one_event(home: Path) -> None:
     result = hk.install(home, only="SessionStart")
-    assert result["added"] == ["wiki-session-recap.sh", "wiki-auto-sync.sh"]
+    assert result["added"] == ["wiki-session-recap.sh"]
     assert "Stop" not in _settings(home)["hooks"]
 
 
@@ -135,12 +135,12 @@ def test_malformed_settings_are_refused_not_overwritten(home: Path) -> None:
 
 
 def test_status_reports_each_hook(home: Path) -> None:
-    assert [e.registered for e in hk.status(home)] == [False] * 6
+    assert [e.registered for e in hk.status(home)] == [False] * 5
     hk.install(home)
     entries = hk.status(home)
-    assert [e.event for e in entries] == ["SessionStart", "SessionStart", "UserPromptSubmit", "PreCompact", "Stop", "Stop"]
+    assert [e.event for e in entries] == ["SessionStart", "UserPromptSubmit", "PreCompact", "Stop", "Stop"]
     assert all(e.bundled and e.executable for e in entries)
-    assert [e.registered for e in entries] == [True, True, False, True, True, True]
+    assert [e.registered for e in entries] == [True, False, True, True, True]
 
 
 def test_reachability_reports_a_path_the_hook_can_use() -> None:

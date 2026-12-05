@@ -48,7 +48,7 @@ def _machines(tmp_path: Path, names=("one", "two", "three")) -> list[Path]:
 
 
 def _files(vault: Path) -> dict[str, str]:
-    return {str(p.relative_to(vault)): p.read_text() for p in sorted(vault.rglob("*"))
+    return {p.relative_to(vault).as_posix(): p.read_text() for p in sorted(vault.rglob("*"))
             if p.is_file() and ".git" not in p.relative_to(vault).parts and p.name != ".gitignore"}
 
 
@@ -119,6 +119,13 @@ def test_the_hook_syncs_once_per_vault_at_a_time_and_only_when_on(tmp_path, monk
     (one / "later.md").write_text("later\n")
     assert cli._sync_from_hook(one) == 0
     assert "later.md" in _git(one, "status", "--porcelain")
+
+    # Another sync holds the vault: a run that cannot get in says so instead of raising.
+    from obsidian_wiki.cache import advisory_lock
+    from obsidian_wiki.sync import run_sync
+
+    with advisory_lock(one / ".git" / "obsidian-wiki-sync.lock", timeout=5):
+        assert run_sync(one, wait=0.2) == (1, "wiki-sync: another sync of this vault is running; try again shortly")
 
     # No remote: the hook is a no-op, never an error.
     monkeypatch.delenv("OBSIDIAN_AUTO_SYNC")

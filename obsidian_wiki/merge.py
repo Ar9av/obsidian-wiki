@@ -13,7 +13,8 @@ syncs:
 - append-only notes (``log.md``, ``_meta/todos.md``, ``journal/``) keep both
   sides everywhere (git's ``merge=union``);
 - generated notes (``index.md``, ``hot.md``, ``_insights.md``) take the
-  incoming side; they are rebuilt anyway.
+  incoming side; they are rebuilt anyway. The one hand-kept part,
+  ``## Key Takeaways`` in ``hot.md``, merges line by line.
 
 What still collides (the same line changed both ways) is left to the caller,
 which keeps one side and saves the other as a conflict copy.
@@ -63,6 +64,9 @@ def _split(text: str) -> Tuple[Optional[Dict[str, str]], str]:
 def _items(block: Optional[str]) -> List[str]:
     if block is None:
         return []
+    scalar = _value(block.split("\n")[0])
+    if scalar and not scalar.startswith("["):
+        return [scalar.strip("\"'")]  # `sources: one.md` is a one-item list
     inline = re.match(r"[^:]+:\s*\[(.*)\]\s*$", block)
     if inline:
         return [s.strip() for s in inline.group(1).split(",") if s.strip()]
@@ -88,7 +92,7 @@ def _merge_key(key: str, o: Optional[str], a: Optional[str], b: Optional[str]) -
         base, mine, theirs = set(_items(o)), _items(a), _items(b)
         removed = {x for x in base if x not in mine or x not in theirs}
         merged = [x for x in dict.fromkeys(mine + theirs) if x not in removed]
-        if "[" in (a if a is not None else b or ""):
+        if not merged or "[" in (a if a is not None else b or ""):
             return True, f"{key}: [{', '.join(merged)}]"
         return True, "\n".join([f"{key}:"] + [f"  - {x}" for x in merged])
     return False, None
@@ -139,17 +143,42 @@ def _merge_lines(base: str, current: str, incoming: str, union: bool, inserts: b
     return "".join(out)
 
 
+TAKEAWAYS = re.compile(r"^## Key Takeaways[^\n]*\n(?:(?!## ).*(?:\n|$))*", re.M)
+
+
+def _takeaways(text: str) -> str:
+    found = TAKEAWAYS.search(text)
+    return found.group(0) if found else ""
+
+
+def _merge_hot(base: str, current: str, incoming: str) -> Optional[str]:
+    """hot.md: the incoming snapshot, with both sides' Key Takeaways kept."""
+    o, a, b = _takeaways(base), _takeaways(current), _takeaways(incoming)
+    if a in (b, o):
+        return incoming
+    merged = a if b == o else _merge_lines(o, a, b, False, bool(o.strip()))
+    if merged is None:
+        return None
+    if b:
+        return incoming.replace(b, merged, 1)
+    return incoming.rstrip("\n") + "\n\n" + merged
+
+
 def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
     """Merged text, or None when the same lines changed both ways."""
     if current == incoming:
         return current
+    if path == "hot.md":
+        return _merge_hot(base, current, incoming)
     if path in DERIVED:
         return incoming
     union = is_union(path)
-    inserts = base != ""  # git hands an empty base when both sides created the note
     (o_front, o_body), (a_front, a_body), (b_front, b_body) = _split(base), _split(current), _split(incoming)
     if a_front is None or b_front is None:
-        return _merge_lines(base, current, incoming, union, inserts)
+        return _merge_lines(base, current, incoming, union, base.strip() != "")
+    # With no shared body (both sides created the note, or filled in a stub) every line looks added.
+    body_base = o_body if o_front is not None else base
+    inserts = body_base.strip() != ""
     front = {}
     for key in dict.fromkeys(list(a_front) + list(b_front)):
         ok, block = _merge_key(key, (o_front or {}).get(key), a_front.get(key), b_front.get(key))
@@ -157,7 +186,7 @@ def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
             return None
         if block is not None:
             front[key] = block
-    body = _merge_lines(o_body if o_front is not None else base, a_body, b_body, union, inserts)
+    body = _merge_lines(body_base, a_body, b_body, union, inserts)
     if body is None:
         return None
     return "---\n" + "\n".join(front.values()) + "\n---\n" + body

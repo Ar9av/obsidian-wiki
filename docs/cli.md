@@ -53,7 +53,7 @@ config separately, and rejects `--project`, `--project-only`, and `--remote`.
 
 ### Session hooks
 
-Claude Code hooks bracket a session: `wiki-session-recap.sh` at SessionStart injects the vault's memory, `wiki-stop-capture.sh` at Stop nudges a capture, and `wiki-auto-sync.sh` at both syncs a vault that has a git remote (`OBSIDIAN_AUTO_SYNC=off` disables it). `wiki-precompact-capture.sh` at PreCompact asks the compaction summary to keep a "Wiki capture candidates" list, so findings from before a compaction are still there when Stop nudges. It never blocks compaction; turn it off with `WIKI_PRECOMPACT_CAPTURE=off`.
+Claude Code hooks bracket a session: `wiki-session-recap.sh` at SessionStart injects the vault's memory, `wiki-stop-capture.sh` at Stop nudges a capture, and `wiki-auto-sync.sh` at Stop syncs a vault that has a git remote after every turn; the recap hook pulls first at SessionStart (`OBSIDIAN_AUTO_SYNC=off` disables both). `wiki-precompact-capture.sh` at PreCompact asks the compaction summary to keep a "Wiki capture candidates" list, so findings from before a compaction are still there when Stop nudges. It never blocks compaction; turn it off with `WIKI_PRECOMPACT_CAPTURE=off`.
 
 A third, `wiki-prompt-recall.sh` at UserPromptSubmit, is opt-in: it adds up to 4 relevant note links with their summaries (about 900 characters) to a prompt, and nothing when no note clearly matches. It runs `obsidian-wiki recall --hook`. `hooks install` never adds it; register it by name.
 

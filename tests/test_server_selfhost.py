@@ -287,3 +287,20 @@ def test_server_clones_on_boot_and_pushes_a_write_at_shutdown(tmp_path, monkeypa
         assert status["enabled"] and status["interval"] == 3600
     assert "Epidemic broadcast." in _git(remote, "show", "HEAD:concepts/gossip.md")
     assert ".memory.lock" not in _git(remote, "ls-tree", "-r", "--name-only", "HEAD")
+
+
+def test_the_git_sync_route_runs_under_the_servers_sync_locks(tmp_path, monkeypatch):
+    server = _load_server(monkeypatch, tmp_path, WIKI_API_KEY=WRITE)
+    from fastapi.testclient import TestClient
+
+    seen = {}
+
+    def fake(vault, lock=None, **_):
+        seen["lock"] = lock
+        return 0, "wiki-sync: up to date"
+
+    monkeypatch.setattr(server.vault_sync, "pull_and_push", fake)
+    with TestClient(server.app) as client:
+        response = client.post("/v1/git/sync", headers={"authorization": f"Bearer {WRITE}"})
+    assert response.status_code == 200 and response.json() == {"message": "wiki-sync: up to date"}
+    assert seen["lock"] is server._tree_lock and server._SYNC_STATE["ok"] is True

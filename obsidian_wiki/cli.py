@@ -1441,7 +1441,6 @@ def cmd_undo(args: argparse.Namespace) -> int:
 def _sync_from_hook(vault: Path, wait: float = 300) -> int:
     """`sync --hook`: what the auto-sync hook runs. Quiet, one run per vault at a
     time, and never a failure: the agent's session must not break over sync."""
-    from obsidian_wiki.cache import advisory_lock
     from obsidian_wiki.sync import get_remote, run_sync
 
     setting = os.environ.get("OBSIDIAN_AUTO_SYNC") or _read_config_value("OBSIDIAN_AUTO_SYNC")
@@ -1451,8 +1450,7 @@ def _sync_from_hook(vault: Path, wait: float = 300) -> int:
     try:
         if log.is_file() and log.stat().st_size > 1_000_000:
             log.unlink()  # ponytail: drop the log past 1 MB; rotate if older runs ever matter
-        with advisory_lock(vault / ".git" / "obsidian-wiki-sync.lock", timeout=wait, stale_after=300):
-            code, message = run_sync(vault)
+        code, message = run_sync(vault, wait=wait)
     except Exception as exc:  # a lock timeout or git crash is logged, never raised into the session
         message = f"wiki-sync: {exc}"
     with log.open("a", encoding="utf-8") as fh:
@@ -1473,14 +1471,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
         context = _resolve_schema_command_context(args.vault)
         if context is None:
             return 1
-        code, message = run_sync(context[0])
+        code, message = run_sync(context[0], wait=30)
         print(message)
         return code
     vault_str = resolve_vault_path(args.vault)
     if not vault_str:
         print("error: no vault configured — pass --vault or run `obsidian-wiki setup` first", file=sys.stderr)
         return 1
-    code, message = run_sync(Path(vault_str).expanduser())
+    code, message = run_sync(Path(vault_str).expanduser(), wait=30)
     print(message)
     return code
 
