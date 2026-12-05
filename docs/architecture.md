@@ -242,7 +242,6 @@ obsidian-wiki/
 ├── .cursor/skills/   → symlinks to skills/*
 ├── .windsurf/skills/ → symlinks to skills/*
 ├── .agents/skills/   → symlinks to skills/*
-├── .pi/skills/       → symlinks to skills/*
 ├── .kiro/skills/     → symlinks to skills/*
 │
 ├── setup.sh                             # One-command agent setup

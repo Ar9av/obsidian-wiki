@@ -699,12 +699,13 @@ Jobs with no cost recorded show `-`; the report never estimates a figure. `wiki-
 
 | Command | What it does |
 |---|---|
-| `sync` | Stage, commit, and push pending vault changes |
+| `sync [--vault PATH\|@name]` | Stage, commit, and push pending vault changes. `@work` syncs the vault from `config.work`, so each named vault pushes to its own repo |
 | `sync-setup <remote>` | Configure GitHub sync (git init, `.gitignore`, remote) |
 | `undo [--pending]` | `git revert` the vault's last commit; `--pending` undoes uncommitted changes (e.g. an ingest you have not synced). The undo is itself a commit, so it is recoverable, and it never pushes |
 
 ```bash
 obsidian-wiki sync
+obsidian-wiki sync --vault @work
 obsidian-wiki undo --pending   # roll back what the last ingest wrote
 obsidian-wiki sync-setup https://github.com/you/my-wiki.git
 ```

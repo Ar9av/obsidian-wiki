@@ -24,7 +24,7 @@ Each agent has its own convention for discovering skills. Setup symlinks the can
 | **GitHub Copilot (VS Code)** | `.github/copilot-instructions.md` | — | Describe intent in chat |
 | **GitHub Copilot (CLI)** | — | `~/.copilot/skills/` | ✅ `/wiki-ingest`, `/wiki-query`, etc. |
 | **[Kilocode](https://kilo.ai/)** | `AGENTS.md` / `CLAUDE.md` | `.agents/skills/` + `.claude/skills/` | ✅ `/wiki-ingest`, `/wiki-status`, etc. |
-| **[Pi](https://pi.dev)** | `AGENTS.md` | `.pi/skills/` + `~/.pi/agent/skills/` | ✅ `/wiki-ingest`, `/wiki-history-ingest pi`, etc. |
+| **[Pi](https://pi.dev)** | `AGENTS.md` | `.agents/skills/` + `~/.agents/skills/` | ✅ `/wiki-ingest`, `/wiki-history-ingest pi`, etc. |
 
 > Slash commands work in Claude Code, Cursor, Windsurf, and most CLI agents. Everywhere else, just describe what you want — the agent matches your intent against the skill descriptions.
 
@@ -135,7 +135,7 @@ cd /path/to/obsidian-wiki && openclaw "set up my wiki"
 <details>
 <summary><b>Pi</b></summary>
 
-Reads `AGENTS.md` (walking up from cwd). Discovers skills from `.pi/skills/`, `.agents/skills/`, and `~/.pi/agent/skills/`. Run `setup.sh` or manually symlink `skills/*` to `~/.pi/agent/skills/`.
+Reads `AGENTS.md` (walking up from cwd). Discovers skills from `.pi/skills/`, `.agents/skills/`, `~/.pi/agent/skills/`, and `~/.agents/skills/`. Setup installs only into the `.agents` paths: a second copy under `.pi` makes Pi report a skill name collision. Re-running setup removes the unmodified copies older releases put under `.pi`.
 
 ```bash
 cd /path/to/obsidian-wiki && pi "set up my wiki"

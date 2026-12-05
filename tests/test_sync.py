@@ -246,3 +246,22 @@ class TestRunUndo:
         (vault / "a.md").write_text("one")
         assert run_undo(vault, pending=True)[0] == 1
         assert _git(vault, "rev-list", "--all", "--count").stdout.strip() == "0"
+
+
+def test_sync_resolves_a_named_vault(tmp_path, monkeypatch, capsys):
+    """`obsidian-wiki sync --vault @work` syncs the vault from config.work, not the default one."""
+    import argparse
+
+    from obsidian_wiki import cli, sync
+
+    work = tmp_path / "work-vault"
+    work.mkdir()
+    (tmp_path / "config.work").write_text(f'OBSIDIAN_VAULT_PATH="{work}"\n', encoding="utf-8")
+    monkeypatch.setattr(cli, "GLOBAL_CONFIG_DIR", tmp_path)
+    seen = []
+    monkeypatch.setattr(sync, "run_sync", lambda path: (seen.append(path), (0, "ok"))[1])
+
+    assert cli.cmd_sync(argparse.Namespace(vault="@work")) == 0
+    assert seen == [work.resolve()]
+    assert cli.cmd_sync(argparse.Namespace(vault="@missing")) == 1
+    assert seen == [work.resolve()]

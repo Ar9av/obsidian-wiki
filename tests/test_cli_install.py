@@ -133,3 +133,27 @@ def test_symlink_fallback_reports_copy_mode_once(
     assert out.count("symbolic links are unavailable") == 1
     assert cli._SYMLINK_FALLBACK is True
     assert (tmp_path / "agent-two" / "a-skill" / "SKILL.md").is_file()
+
+
+def test_pi_gets_one_skill_tree_and_old_copies_are_cleaned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#62: Pi scans ~/.pi/agent/skills and ~/.agents/skills; one copy only."""
+    src = tmp_path / "bundled"
+    for name in ("alpha", "beta", "gamma"):
+        (src / name).mkdir(parents=True)
+        (src / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "skills_dir", lambda: src)
+    monkeypatch.setattr(cli, "HOME", tmp_path / "home")
+
+    pi = tmp_path / "home" / ".pi" / "agent" / "skills"
+    cli.install_skills(pi, "old pi", mode="copy", quiet=True)  # what older setups left
+    (pi / "beta" / "SKILL.md").write_text("user edited\n", encoding="utf-8")
+    (pi / "mine").mkdir()
+    (pi / "mine" / "SKILL.md").write_text("user skill\n", encoding="utf-8")
+
+    cli.install_global_skills("copy")
+
+    assert all(".pi" not in rel for rel, _l, _s in cli.GLOBAL_AGENT_DIRS)
+    assert (tmp_path / "home" / ".agents" / "skills" / "alpha" / "SKILL.md").is_file()
+    assert not (pi / "alpha").exists() and not (pi / "gamma").exists()
+    assert (pi / "beta" / "SKILL.md").read_text(encoding="utf-8") == "user edited\n"
+    assert (pi / "mine" / "SKILL.md").is_file()
