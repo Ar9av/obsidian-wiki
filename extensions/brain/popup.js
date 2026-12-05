@@ -1,8 +1,3 @@
-// Unchanged across the rename to Brain: this keys the saved _raw directory
-// handle, so renaming it would orphan every existing install's folder pick.
-const DB_NAME = "brain-vault-capture";
-const STORE_NAME = "handles";
-const RAW_HANDLE_KEY = "raw-folder";
 const HOST_NAME = "com.obsidian_wiki.brain_fill";
 
 const tabCapture = document.querySelector("#tabCapture");
@@ -24,6 +19,13 @@ const pathPanel = document.querySelector("#pathPanel");
 const pathCommand = document.querySelector("#pathCommand");
 const copyStatus = document.querySelector("#copyStatus");
 const noteField = document.querySelector("#note");
+const destSelect = document.querySelector("#dest");
+const folderCard = document.querySelector("#folderCard");
+const accountStatus = document.querySelector("#accountStatus");
+const signOutButton = document.querySelector("#signOut");
+const signInForm = document.querySelector("#signIn");
+const codeField = document.querySelector("#code");
+const getCodeButton = document.querySelector("#getCode");
 const statusLine = document.querySelector("#status");
 const rawPathCommand = "awk -F= '/^OBSIDIAN_VAULT_PATH=/{print $2 \"/_raw\"; exit}' \"$(git rev-parse --show-toplevel)/.env\"";
 
@@ -75,13 +77,17 @@ pathHelpButton.addEventListener("click", async () => {
 captureButton.addEventListener("click", async () => {
   setBusy(true);
   try {
-    rawDirectoryHandle = rawDirectoryHandle || await loadRawHandle();
-    if (!rawDirectoryHandle) {
-      setStatus("Choose vault/_raw first.", "error");
-      return;
+    const dest = destSelect.value;
+    if (!dest) {
+      rawDirectoryHandle = rawDirectoryHandle || await loadRawHandle();
+      if (!rawDirectoryHandle) {
+        setStatus("Choose vault/_raw first.", "error");
+        return;
+      }
+      // Must run while the click still counts as a user gesture.
+      await ensureWritable(rawDirectoryHandle);
     }
 
-    await ensureWritable(rawDirectoryHandle);
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) {
       throw new Error("No active tab found.");
@@ -98,16 +104,112 @@ captureButton.addEventListener("click", async () => {
 
     const filename = buildFilename(page.title || tab.title || "web-capture");
     const markdown = buildMarkdown(page, noteField.value);
-    const savedFilename = await writeMarkdown(rawDirectoryHandle, filename, markdown);
+    const savedFilename = dest
+      ? await saveToHub(dest, filename, markdown)
+      : await writeMarkdown(rawDirectoryHandle, filename, markdown);
 
+    // The context menu follows whatever destination last worked here.
+    await chrome.storage.local.set({ dest });
     noteField.value = "";
     setStatus(`Captured ${savedFilename}`, "success");
+  } catch (error) {
+    setStatus(error.message, "error");
+    if (/sign in again/i.test(error.message)) showAccount();
+  } finally {
+    setBusy(false);
+  }
+});
+
+// ── Account ──────────────────────────────────────────────────────────────
+
+function showAccount(hub, preferred = "") {
+  accountStatus.textContent = hub
+    ? `Signed in · ${hub.vaults.length} vault${hub.vaults.length === 1 ? "" : "s"}`
+    : "Optional. Save captures to your hosted wiki.";
+  signInForm.hidden = Boolean(hub);
+  signOutButton.hidden = !hub;
+
+  destSelect.replaceChildren(new Option("Local _raw folder", ""));
+  hub?.vaults.forEach((vault) => destSelect.append(new Option(vault.name, vault.id)));
+  destSelect.value = preferred;
+  if (destSelect.selectedIndex < 0) destSelect.value = "";
+  folderCard.hidden = Boolean(destSelect.value);
+}
+
+async function loadAccount() {
+  const { hub, dest } = await chrome.storage.local.get(["hub", "dest"]);
+  showAccount(hub, dest);
+  if (!hub) {
+    // Expired or revoked while a hosted vault was selected: say so before captures go local.
+    if (dest) {
+      await chrome.storage.local.set({ dest: "" });
+      setStatus("Signed out of Obsidian Wiki. Sign in again, or capture to a local folder.", "error");
+    }
+    return;
+  }
+  try {
+    const vaults = await hubRequest("/api/sync/vaults", { token: hub.token });
+    const fresh = { ...hub, vaults };
+    await chrome.storage.local.set({ hub: fresh });
+    showAccount(fresh, dest);
+    if (dest && !vaults.some((vault) => vault.id === dest)) {
+      await chrome.storage.local.set({ dest: "" });
+      setStatus("That hosted vault is no longer shared with this browser. Pick another.", "error");
+    }
+  } catch (error) {
+    setStatus(error.message, "error");
+    const stored = await chrome.storage.local.get("hub");
+    if (!stored.hub) showAccount();
+  }
+}
+
+destSelect.addEventListener("change", () => {
+  folderCard.hidden = Boolean(destSelect.value);
+  pathPanel.hidden = true;
+  chrome.storage.local.set({ dest: destSelect.value });
+});
+
+// Opening a tab closes the popup, so the code field stays visible while signed out.
+// Asked for only when someone signs in; must be the first await of a click.
+async function allowHub() {
+  if (!await chrome.permissions.request({ origins: [`${HUB}/*`] })) {
+    throw new Error("Allow access to Obsidian Wiki to sign in.");
+  }
+}
+
+getCodeButton.addEventListener("click", async () => {
+  try {
+    await allowHub();
+  } catch (error) {
+    setStatus(error.message, "error");
+    return;
+  }
+  chrome.tabs.create({ url: `${HUB}/app#/link?name=Chrome%20extension` });
+});
+
+signInForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setBusy(true);
+  try {
+    await allowHub();
+    const hub = await hubSignIn(codeField.value.trim());
+    codeField.value = "";
+    showAccount(hub, hub.vaults[0]?.id);
+    setStatus("Signed in. Captures now go to your hosted wiki.", "success");
   } catch (error) {
     setStatus(error.message, "error");
   } finally {
     setBusy(false);
   }
 });
+
+signOutButton.addEventListener("click", async () => {
+  await chrome.storage.local.remove(["hub", "dest"]);
+  showAccount();
+  setStatus("Signed out. To revoke access too, remove the device on the wiki's Sync page.", "success");
+});
+
+loadAccount();
 
 async function init() {
   try {
@@ -134,62 +236,6 @@ async function ensureWritable(directoryHandle) {
   }
 }
 
-async function writeMarkdown(directoryHandle, filename, markdown) {
-  const fileHandle = await getUniqueFileHandle(directoryHandle, filename);
-  const writable = await fileHandle.createWritable();
-  await writable.write(markdown);
-  await writable.close();
-  return fileHandle.name;
-}
-
-async function getUniqueFileHandle(directoryHandle, filename) {
-  const extension = ".md";
-  const basename = filename.endsWith(extension) ? filename.slice(0, -extension.length) : filename;
-
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const candidate = attempt === 0 ? filename : `${basename}-${attempt + 1}${extension}`;
-    try {
-      await directoryHandle.getFileHandle(candidate);
-    } catch (error) {
-      if (error.name === "NotFoundError") {
-        return directoryHandle.getFileHandle(candidate, { create: true });
-      }
-
-      throw error;
-    }
-  }
-
-  return directoryHandle.getFileHandle(`${basename}-${Date.now()}${extension}`, { create: true });
-}
-
-function buildFilename(title) {
-  const date = new Date().toISOString().slice(0, 10);
-  const slug = title
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 72) || "web-capture";
-
-  return `${date}-${slug}.md`;
-}
-
-function buildMarkdown(page, note) {
-  const now = new Date().toISOString();
-  const safeTitle = escapeYaml(page.title || "Untitled page");
-  const cleanNote = note.trim();
-  const selectedText = page.selection ? `\n## Selection\n\n${page.selection}\n` : "";
-  const noteText = cleanNote ? `\n## Capture Note\n\n${cleanNote}\n` : "";
-  const description = page.description ? `\n> ${page.description}\n` : "";
-
-  return `---\ntitle: ${safeTitle}\ntags: [web-capture, raw-ingest]\nsources:\n  - ${page.url}\ncreated: ${now}\ncaptured: chrome-extension\n---\n\n# ${page.title || "Untitled page"}\n\n${description}\n- Source: ${page.url}\n- Captured: ${now}\n${noteText}${selectedText}\n## Page Content\n\n${page.text || "_No readable text was found on this page._"}\n`;
-}
-
-function escapeYaml(value) {
-  return JSON.stringify(String(value));
-}
-
 function setFolderStatus(text) {
   folderStatus.textContent = text;
 }
@@ -207,6 +253,8 @@ function setBusy(isBusy) {
   chooseFolder.disabled = isBusy;
   captureButton.disabled = isBusy;
   fillButton.disabled = isBusy;
+  signInForm.querySelector("button[type=submit]").disabled = isBusy;
+  signOutButton.disabled = isBusy;
 }
 
 // ── Tabs ─────────────────────────────────────────────────────────────────
@@ -230,7 +278,13 @@ function selectTab(mode) {
 }
 
 tabCapture.addEventListener("click", () => selectTab("capture"));
-tabFill.addEventListener("click", () => selectTab("fill"));
+tabFill.addEventListener("click", async () => {
+  selectTab("fill");
+  if (await chrome.permissions?.request({ permissions: ["nativeMessaging"] })) {
+    const { vault } = await chrome.storage.local.get("vault");
+    loadVaults(vault);
+  }
+});
 
 chrome.storage?.local.get(["mode", "engine", "vault"]).then(({ mode, engine, vault }) => {
   if (engine) engineSelect.value = engine;
@@ -310,6 +364,9 @@ fillButton.addEventListener("click", async () => {
   resultsList.replaceChildren();
 
   try {
+    if (!await chrome.permissions.request({ permissions: ["nativeMessaging"] })) {
+      throw new Error("Fill needs permission to talk to its helper on this computer.");
+    }
     const tab = await activeTab();
 
     setStatus("Reading the form…");
@@ -414,26 +471,6 @@ function renderResults(fills, form) {
   });
 }
 
-function openDb() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function loadRawHandle() {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, "readonly");
-    const request = transaction.objectStore(STORE_NAME).get(RAW_HANDLE_KEY);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-    transaction.oncomplete = () => db.close();
-  });
-}
-
 async function saveRawHandle(handle) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
@@ -447,39 +484,7 @@ async function saveRawHandle(handle) {
   });
 }
 
-function extractPage() {
-  const selectorsToRemove = "script, style, noscript, svg, canvas, iframe, nav, footer, aside, form";
-  const clone = document.body ? document.body.cloneNode(true) : document.documentElement.cloneNode(true);
-  clone.querySelectorAll(selectorsToRemove).forEach((node) => node.remove());
-
-  const article = clone.querySelector("article, main, [role='main']") || clone;
-  const rawText = article.innerText || clone.innerText || document.body?.innerText || "";
-  const text = rawText
-    .replace(/\u00a0/g, " ")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, 140000);
-
-  const selection = String(window.getSelection?.() || "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, 30000);
-
-  const description = document.querySelector("meta[name='description'], meta[property='og:description']")
-    ?.getAttribute("content")
-    ?.trim() || "";
-
-  return {
-    title: document.title,
-    url: location.href,
-    description,
-    selection,
-    text
-  };
-}
-
-// ── Injected into the page by chrome.scripting (see extractPage above) ──
+// ── Injected into the page by chrome.scripting ──
 // Functions injected into the page by popup.js via chrome.scripting.
 // They are self-contained on purpose: executeScript serialises the function
 // body, so nothing outside these bodies is in scope at run time.
@@ -656,7 +661,7 @@ function applyFills(fills) {
     // Low confidence gets a warmer outline so it is obvious what to re-read
     // before submitting. Nothing is ever submitted by this extension.
     const confident = (fill.confidence ?? 0) >= 0.7;
-    element.style.outline = `2px solid ${confident ? "#3b8f5a" : "#c08a2e"}`;
+    element.style.outline = `2px solid ${confident ? "#2e6b48" : "#c08a2e"}`;
     element.style.outlineOffset = "1px";
     if (fill.source) element.title = `From ${fill.source} (confidence ${fill.confidence})`;
 

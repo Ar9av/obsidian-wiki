@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Brain Vault</title>
+    <title>Obsidian Wiki</title>
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
     <main class="shell">
-      <section class="hero" aria-label="Brain vault">
-        <img class="brain-mark" src="assets/obsidian-brain.png" alt="" aria-hidden="true">
+      <section class="hero" aria-label="Obsidian Wiki">
+        <img class="brain-mark" src="assets/icon-128.png" alt="" aria-hidden="true">
         <div>
           <p class="eyebrow">Obsidian Wiki</p>
           <p id="lede" class="lede">Turn this page into raw memory.</p>
@@ -24,6 +24,26 @@
       <!-- ── Capture ───────────────────────────────────────────────────── -->
       <section id="paneCapture" role="tabpanel" aria-labelledby="tabCapture">
         <section class="target-card">
+          <div>
+            <p class="label">Account</p>
+            <p id="accountStatus" class="folder-status">Optional. Save captures to your hosted wiki.</p>
+          </div>
+          <button id="signOut" class="secondary" type="button" hidden>Sign out</button>
+          <form id="signIn" class="sign-in">
+            <button id="getCode" class="secondary" type="button">Get code ↗</button>
+            <input id="code" aria-label="One-time sign-in code" placeholder="XXXX-XXXX" maxlength="12" autocomplete="off" spellcheck="false" required>
+            <button class="secondary" type="submit">Sign in</button>
+          </form>
+        </section>
+
+        <section class="target-card">
+          <p class="label">Save to</p>
+          <select id="dest" class="secondary" aria-label="Save captures to">
+            <option value="">Local _raw folder</option>
+          </select>
+        </section>
+
+        <section id="folderCard" class="target-card">
           <div>
             <div class="label-row">
               <p class="label">Capture target</p>
@@ -80,7 +100,7 @@
 
         <button id="fill" class="primary" type="button">
           <span class="pulse" aria-hidden="true"></span>
-          Fill from brain
+          Fill from wiki
         </button>
 
         <ul id="results" class="results"></ul>
@@ -89,6 +109,7 @@
       <p id="status" class="status" role="status"></p>
     </main>
 
+    <script src="shared.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

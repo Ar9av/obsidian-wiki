@@ -12,7 +12,49 @@ messaging host, because no reasoning model can run inside a browser extension.
 
 ---
 
+## Step by step
+
+1. **Add it.** Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/brain-vault-capture/jnplgcicfnefapimkaobgfcebmebmegh) and pin it from the
+   puzzle-piece menu.
+
+   <img src="images/chrome-step-open.png" width="720" alt="Chrome toolbar with the extension icon highlighted">
+
+2. **Sign in (optional).** Open the extension, press **Get code** and allow access
+   when Chrome asks. On the page that opens, tick your vaults and press
+   **Grant access and show code**. Open the extension again, paste the code and
+   press **Sign in**.
+
+   <img src="images/chrome-step-code.png" width="720" alt="Popup open in Chrome with Get code highlighted">
+
+   <img src="images/chrome-step-signin.png" width="720" alt="Popup with a code pasted next to Sign in">
+
+3. **No account?** Keep **Save to** on **Local _raw folder**, press
+   **Choose vault/_raw** and pick that folder in your vault.
+
+   <img src="images/chrome-step-folder.png" width="720" alt="Popup with Local _raw folder and Choose vault/_raw highlighted">
+
+4. **Save a page.** Choose a destination, add a note if you like and press
+   **Capture current page**. Or right-click a page or selection and choose
+   **Save page to Obsidian Wiki** / **Save selection to Obsidian Wiki**.
+
+   <img src="images/chrome-step-capture.png" width="720" alt="Popup with Capture current page highlighted">
+
+   <img src="images/chrome-step-saved.png" width="720" alt="Popup showing the saved file name">
+
+   <img src="images/chrome-step-menu.png" width="720" alt="Right-click menu with Save page to Obsidian Wiki">
+
+5. **Turn captures into notes.** Ask your agent to
+   `/wiki-ingest promote my raw pages`.
+6. **Fill a form (optional).** Needs the [local helper](#install). Open the
+   **Fill form** tab, pick a vault and engine and press **Fill from wiki**.
+
+   <img src="images/chrome-step-fill.png" width="720" alt="The Fill form tab open in Chrome">
+
+---
+
 ## Install
+
+From the [Chrome Web Store](https://chromewebstore.google.com/detail/brain-vault-capture/jnplgcicfnefapimkaobgfcebmebmegh), or unpacked from this repository:
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. **Load unpacked** → select `extensions/brain`.
@@ -36,8 +78,9 @@ then fully quit Chrome (⌘Q — closing the window is not enough) and reopen it
 it reads the new host manifest.
 
 The extension carries a fixed public `key`, so its unpacked ID is stable and the
-host can be registered before the extension has ever been loaded. A Web Store
-listing gets a different ID; pass it in with `install.sh <extension-id>`.
+host can be registered before the extension has ever been loaded. The installer
+also allows the Web Store listing's ID; for any other build, pass its ID with
+`install.sh <extension-id>`.
 
 ---
 
@@ -60,12 +103,24 @@ Captures are staged, not finished pages. Promote them with:
 /wiki-ingest promote my raw pages
 ```
 
+### Saving to the hosted wiki (optional)
+
+Signing in lets captures go to a vault on
+[obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) instead of a
+local folder. In the popup press **Get code**, choose the vaults on the page that
+opens, then reopen the popup and paste the code (it lasts 3 minutes). Pick the
+destination under **Save to**; the context menu uses the same choice.
+
+The token is stored in this browser profile and can read and write the vaults you
+ticked, like the sync script's. **Sign out** forgets it; revoke the device on the
+wiki's Sync page to cut its access. Fill form still answers from local vaults.
+
 ---
 
 ## Fill form
 
 Open a form, switch to the **Fill form** tab, pick a vault and an engine, click
-**Fill from brain**.
+**Fill from wiki**.
 
 ```
 content script          popup + native host        native host (python)
@@ -179,7 +234,8 @@ instruction. The host then re-validates every returned fill against the form
 schema, so an injection that convinces the model to emit a value still cannot
 write to a field the page never offered.
 
-Nothing leaves your machine except the model call itself, which goes through the
+Apart from captures you send to the hosted wiki after signing in, nothing leaves
+your machine except the model call itself, which goes through the
 same CLI — and the same account — you already use in the terminal.
 
 ---

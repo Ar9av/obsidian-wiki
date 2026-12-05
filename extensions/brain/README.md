@@ -1,9 +1,10 @@
-# Brain
+# Obsidian Wiki for Chrome
 
 A zero-build Chrome extension connecting your browser to your Obsidian vault in
 both directions:
 
-- **Capture** — save the current page or a selection into the vault's `_raw/`.
+- **Capture** — save the current page or a selection into `_raw/`, in a local
+  folder or (signed in) your hosted wiki.
 - **Fill form** — answer this page's form from what the vault knows, using the
   Claude Code or Codex CLI you already pay for.
 
@@ -35,5 +36,6 @@ fill, why the native host is staged outside the repo, and troubleshooting.
 | `manifest.json` | MV3 manifest; fixed `key` gives a stable extension ID |
 | `popup.{html,css,js}` | Two-tab popup, plus the functions injected into the page |
 | `background.js` | Context-menu capture |
+| `shared.js` | Capture helpers and hosted-wiki sign-in, used by both |
 | `host/brain_fill_host.py` | Native messaging host: retrieve → reason → validate |
 | `host/install.sh` | Stages the host and registers it with Chrome |
