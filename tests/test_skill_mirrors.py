@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIRRORS = (".agents", ".claude", ".cursor", ".kiro", ".pi", ".windsurf")
+MIRRORS = (".agents", ".claude", ".cursor", ".kiro", ".windsurf")  # Pi reads .agents/skills
 
 
 def _tracked(path: str) -> set[str]:

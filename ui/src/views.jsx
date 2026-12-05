@@ -9,7 +9,7 @@ import { EmptyState, Property, PropertyList } from '@saas-ui/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import ForceGraph2D from 'react-force-graph-2d'
-import { Check, Copy, ExternalLink, Sparkles } from 'lucide-react'
+import { Check, Copy, ExternalLink } from 'lucide-react'
 import { api, go, useVault } from './main.jsx'
 import { NextActions } from './tools.jsx'
 import { AGENT_INSTRUCTIONS, assetUrl, connectSnippets, isRemote, parseEmbed, parseLog, resolveAsset, splitFrontmatter, withLinks } from './lib.js'
@@ -184,7 +184,7 @@ export function Overview() {
       <Header title="Overview" description={status.last_ingest ? `Last ingest ${status.last_ingest}` : status.pages ? undefined : 'Nothing ingested yet. Drop files anywhere on this page to start.'}>
         <form onSubmit={(e) => { e.preventDefault(); if (ask.trim()) go(`/ask?q=${encodeURIComponent(ask)}`) }} style={{ width: '100%', maxWidth: '28rem' }}>
           <HStack><Input size="sm" placeholder="Ask your wiki anything" value={ask} onChange={(e) => setAsk(e.target.value)} />
-            <Button size="sm" type="submit" colorScheme="purple" leftIcon={<Sparkles size={14} />} isDisabled={!ask.trim()}>Ask</Button></HStack>
+            <Button size="sm" type="submit" colorScheme="purple" isDisabled={!ask.trim()}>Ask</Button></HStack>
         </form>
       </Header>
       <Body>

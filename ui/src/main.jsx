@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import logo from './obsidian-wiki-120.png'
 import { createRoot } from 'react-dom/client'
 import {
   Badge, Box, Button, Flex, IconButton, Menu, MenuButton, MenuDivider, MenuItemOption, MenuList, MenuOptionGroup, Spacer, Text, Tooltip,
@@ -8,8 +9,8 @@ import {
   AppShell, NavGroup, NavItem, SaasProvider, SearchInput, Sidebar, SidebarSection, SidebarToggleButton, theme as saasTheme, useSidebarContext,
 } from '@saas-ui/react'
 import {
-  Activity, BookOpen, Brain, ChevronsUpDown, ClipboardCheck, FileText, Flame, GitBranch, HeartPulse, Inbox, LayoutDashboard, Lightbulb, Moon,
-  Network, Play, Plug, RefreshCw, Settings, Sparkles, Sun,
+  Activity, Brain, ChevronsUpDown, ClipboardCheck, FileText, Flame, GitBranch, HeartPulse, Inbox, LayoutDashboard, Lightbulb, Moon,
+  Network, Play, Plug, RefreshCw, Settings, Sun, MessageSquare,
 } from 'lucide-react'
 import * as V from './views.jsx'
 import * as T from './tools.jsx'
@@ -177,7 +178,7 @@ function AppSidebar({ route }) {
       <CloseOnNavigate route={route} />
       <SidebarSection direction="row" pt={{ base: 12, md: 4 }} px="4">
         <Flex align="center" gap="1" minW="0" flex="1">
-          <Box as={BookOpen} boxSize="5" color="purple.500" flexShrink="0" />
+          <Box as="img" src={logo} alt="" boxSize="6" flexShrink="0" />
           <VaultSwitcher />
         </Flex>
         <Tooltip label="Reload vault data"><IconButton size="xs" variant="ghost" aria-label="Refresh" icon={<RefreshCw size={14} />} onClick={reload} /></Tooltip>
@@ -191,7 +192,7 @@ function AppSidebar({ route }) {
       <SidebarSection flex="1" overflowY="auto" px="2">
         <NavGroup>
           {item('/', 'Overview', <LayoutDashboard />)}
-          {item('/ask', 'Ask', <Sparkles />)}
+          {item('/ask', 'Ask', <MessageSquare />)}
           {item('/inbox', 'Inbox', <Inbox />, (status?.raw_files ?? status?.raw_count) || null)}
           {item('/actions', 'Actions', <Play />)}
           {item('/pages', 'Pages', <FileText />, status?.pages, at('/pages') && !cat)}
@@ -290,7 +291,30 @@ function App() {
   )
 }
 
-const theme = extendTheme({ config: { initialColorMode: 'system', useSystemColorMode: false } }, saasTheme)
+// Same look as the hosted app, taken from the logo: forest green, sage and cream, serif headings, mono labels.
+// The viewer's accents were written against `purple`, so mapping that scale to the brand greens recolours them all.
+const brand = { 50: '#eaf3ec', 100: '#d5e8d9', 200: '#b0d3b8', 300: '#84b88f', 400: '#5a9a6a', 500: '#2e6b48', 600: '#24563a', 700: '#1e3a2c', 800: '#172d22', 900: '#0f1f17' }
+const theme = extendTheme({
+  config: { initialColorMode: 'light', useSystemColorMode: false },
+  colors: { brand, purple: brand, primary: brand },
+  radii: { none: '0', sm: '2px', base: '2px', md: '2px', lg: '2px', xl: '2px', '2xl': '2px', '3xl': '2px' },
+  fonts: { heading: '"Martina Plantijn", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif', mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace' },
+  semanticTokens: { colors: { 'chakra-body-bg': { _light: '#ffffff', _dark: '#0f1a14' }, 'chakra-border-color': { _light: '#e6e1d5', _dark: 'whiteAlpha.200' } } },
+  components: {
+    Heading: { baseStyle: { fontWeight: 400, letterSpacing: '-0.01em' } },
+    Button: { baseStyle: { fontWeight: 400, letterSpacing: '0.02em' } },
+    Card: { baseStyle: { container: { boxShadow: 'none' } } },
+    Badge: { baseStyle: { fontFamily: 'mono', fontWeight: 400, letterSpacing: '0.03em' } },
+    Table: { baseStyle: { th: { fontFamily: 'mono', fontWeight: 400, letterSpacing: '0.03em' } } },
+  },
+  styles: { global: (props) => ({
+    body: { fontSize: '15px', WebkitFontSmoothing: 'antialiased' },
+    // Sidebar like the hosted app: cream active row with a green edge, mono group titles.
+    '.sui-nav-item .sui-nav-item__link': { borderRadius: '2px' },
+    '.sui-nav-item .sui-nav-item__link[aria-current="page"]': { bg: props.colorMode === 'dark' ? 'whiteAlpha.100' : '#f7f4ec', boxShadow: 'inset 2px 0 0 #2e6b48' },
+    '.sui-nav-group__title': { fontFamily: 'mono', fontSize: '11px', fontWeight: 400, textTransform: 'uppercase', letterSpacing: '0.03em' },
+  }) },
+}, saasTheme)
 createRoot(document.getElementById('root')).render(
   <SaasProvider theme={theme}><App /></SaasProvider>,
 )

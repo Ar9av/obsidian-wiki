@@ -216,14 +216,55 @@ GLOBAL_AGENT_DIRS: list[tuple[str, str, tuple[str, ...] | None]] = [
     (".trae/skills", "~/.trae/skills/ (Trae)", None),
     (".trae-cn/skills", "~/.trae-cn/skills/ (Trae CN)", None),
     (".kiro/skills", "~/.kiro/skills/ (Kiro CLI)", None),
-    (".pi/agent/skills", "~/.pi/agent/skills/ (Pi)", None),
-    (".agents/skills", "~/.agents/skills/ (OpenCode, Aider, Droid, generic)", None),
+    # Pi also scans ~/.agents/skills, so it gets no tree of its own: a second
+    # copy of each skill makes Pi report a name collision (#62).
+    (".agents/skills", "~/.agents/skills/ (OpenCode, Aider, Droid, Pi, generic)", None),
 ]
+
+# Skill dirs older releases populated that now duplicate ~/.agents/skills
+# (or .agents/skills) for an agent that scans both.
+REDUNDANT_SKILL_DIRS = (".pi/agent/skills",)
+REDUNDANT_PROJECT_SKILL_DIRS = (".pi/skills",)
+
+
+def remove_redundant_skills(target_dir: Path) -> int:
+    """Remove skills an older setup installed into *target_dir*.
+
+    Only entries that are provably ours go: a link resolving to the bundled
+    skill, or a directory whose SKILL.md is byte-identical to the bundled one.
+    Anything the user wrote or edited is left alone. Returns the count removed.
+    """
+    if not target_dir.is_dir():
+        return 0
+    src_root = skills_dir()
+    removed = 0
+    for skill in sorted(p for p in src_root.iterdir() if p.is_dir()):
+        path = target_dir / skill.name
+        bundled_md = skill / "SKILL.md"
+        try:
+            if _is_link_or_junction(path):
+                if path.resolve() != skill.resolve():
+                    continue
+                path.unlink() if path.is_symlink() else path.rmdir()
+            elif path.is_dir() and (path / "SKILL.md").is_file():
+                if (path / "SKILL.md").read_bytes() != bundled_md.read_bytes():
+                    continue
+                shutil.rmtree(path)
+            else:
+                continue
+        except OSError:
+            continue
+        removed += 1
+    if removed:
+        print(f"🧹  Removed {removed} duplicate skills from {target_dir} (now served from .agents/skills)")
+    return removed
 
 
 def install_global_skills(mode: str) -> None:
     for rel, label, subset in GLOBAL_AGENT_DIRS:
         install_skills(HOME / rel, label, subset=subset, mode=mode)
+    for rel in REDUNDANT_SKILL_DIRS:
+        remove_redundant_skills(HOME / rel)
     _install_hermes_profiles(mode)
 
 
@@ -253,8 +294,7 @@ PROJECT_AGENT_DIRS = [
     (".claude/skills", "Claude Code"),
     (".cursor/skills", "Cursor"),
     (".windsurf/skills", "Windsurf"),
-    (".agents/skills", "OpenCode / generic"),
-    (".pi/skills", "Pi"),
+    (".agents/skills", "OpenCode / Pi / generic"),
     (".kiro/skills", "Kiro"),
 ]
 
@@ -300,6 +340,8 @@ def install_project(project_dir: Path, mode: str) -> None:
     print(f"\n📁  Installing project-local files → {project_dir}")
     for rel, _label in PROJECT_AGENT_DIRS:
         install_skills(project_dir / rel, f"{rel}/", mode=mode)
+    for rel in REDUNDANT_PROJECT_SKILL_DIRS:
+        remove_redundant_skills(project_dir / rel)
 
     boot_root = bootstrap_dir()
     if boot_root is None:
@@ -660,6 +702,8 @@ def _refresh_installed_skills() -> int:
         mode = "symlink" if any(_is_link_or_junction(p) for p in ours) else "copy"
         install_skills(target, label, subset=subset, mode=mode, quiet=True)
         refreshed += 1
+    for rel in REDUNDANT_SKILL_DIRS:
+        remove_redundant_skills(HOME / rel)
     return refreshed
 
 
@@ -1397,6 +1441,13 @@ def cmd_undo(args: argparse.Namespace) -> int:
 def cmd_sync(args: argparse.Namespace) -> int:
     from obsidian_wiki.sync import run_sync
 
+    if args.vault and args.vault.startswith("@"):
+        context = _resolve_schema_command_context(args.vault)
+        if context is None:
+            return 1
+        code, message = run_sync(context[0])
+        print(message)
+        return code
     vault_str = resolve_vault_path(args.vault)
     if not vault_str:
         print("error: no vault configured — pass --vault or run `obsidian-wiki setup` first", file=sys.stderr)
@@ -3663,7 +3714,7 @@ def build_parser() -> argparse.ArgumentParser:
     ssp.set_defaults(func=cmd_sync_setup)
 
     syp = sub.add_parser("sync", help="commit and push pending vault changes (git add -A, commit, push)")
-    syp.add_argument("--vault", metavar="PATH", help="absolute path to your Obsidian vault")
+    syp.add_argument("--vault", metavar="PATH", help="vault path or @name (a named vault from config.<name>)")
     syp.set_defaults(func=cmd_sync)
 
     udp = sub.add_parser("undo", help="revert the vault's last git commit (or --pending changes); never pushes")

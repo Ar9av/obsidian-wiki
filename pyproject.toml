@@ -118,7 +118,6 @@ exclude = [
   "/.cursor/skills",
   "/.windsurf/skills",
   "/.agents/skills",
-  "/.pi/skills",
   "/.kiro/skills",
   "/dist",
   "/build",

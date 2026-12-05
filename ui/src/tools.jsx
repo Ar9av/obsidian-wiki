@@ -5,7 +5,7 @@ import {
   TabPanel, TabPanels, Tabs, Text, Textarea, Wrap, WrapItem, useColorModeValue, useToast,
 } from '@chakra-ui/react'
 import { EmptyState } from '@saas-ui/react'
-import { ArrowRight, Globe, Play, Send, Sparkles, Trash2, Upload } from 'lucide-react'
+import { ArrowRight, Globe, Play, Send, Trash2, Upload } from 'lucide-react'
 import { api, go, useVault } from './main.jsx'
 import { Body, CodeBlock, DataTable, ErrorState, Header, Loading, Markdown, Section, nameOf, pageHref, useFetch } from './views.jsx'
 import { nextActions } from './lib.js'
@@ -317,7 +317,7 @@ export function AskView({ params }) {
             <Section title="Questions your graph raises">
               <Stack spacing="2">{insights.data.suggested_questions.slice(0, 5).map((sq) => (
                 <Button key={sq.question} variant="ghost" size="sm" justifyContent="start" whiteSpace="normal" textAlign="left" h="auto" py="2" fontWeight="normal"
-                  leftIcon={<Sparkles size={14} />} onClick={() => askIt(sq.question.replace(/`/g, ''))} isDisabled={!s.active_provider}>{sq.question.replace(/`/g, '')}</Button>
+                  onClick={() => askIt(sq.question.replace(/`/g, ''))} isDisabled={!s.active_provider}>{sq.question.replace(/`/g, '')}</Button>
               ))}</Stack>
             </Section>
           )}

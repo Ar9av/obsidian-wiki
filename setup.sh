@@ -26,7 +26,7 @@
 #        - ~/.trae/skills/        (Trae)
 #        - ~/.trae-cn/skills/     (Trae CN)
 #        - ~/.kiro/skills/        (Kiro CLI)
-#        - ~/.agents/skills/      (OpenCode, Aider, Factory Droid, generic)
+#        - ~/.agents/skills/      (OpenCode, Aider, Factory Droid, Pi, generic)
 #   4. Bootstraps AGENTS.md aliases (CLAUDE.md, GEMINI.md, .hermes.md)
 #   5. Prints a summary of what's ready
 #
@@ -180,7 +180,6 @@ AGENT_DIRS=(
   ".cursor/skills"
   ".windsurf/skills"
   ".agents/skills"
-  ".pi/skills"         # Pi coding agent
   ".kiro/skills"        # Kiro IDE/CLI (paired with .kiro/steering/obsidian-wiki.md)
 )
 
@@ -223,8 +222,7 @@ install_skills "$HOME/.copilot/skills"            "~/.copilot/skills/ (GitHub Co
 install_skills "$HOME/.trae/skills"               "~/.trae/skills/ (Trae)"
 install_skills "$HOME/.trae-cn/skills"            "~/.trae-cn/skills/ (Trae CN)"
 install_skills "$HOME/.kiro/skills"               "~/.kiro/skills/ (Kiro CLI)"
-install_skills "$HOME/.pi/agent/skills"           "~/.pi/agent/skills/ (Pi)"
-install_skills "$HOME/.agents/skills"             "~/.agents/skills/ (OpenCode, Aider, Droid, generic)"
+install_skills "$HOME/.agents/skills"             "~/.agents/skills/ (OpenCode, Aider, Droid, Pi, generic)"
 
 # ── Step 4: GitHub sync (optional) ───────────────────────────
 # Delegates to obsidian_wiki/sync.py — the same module `obsidian-wiki

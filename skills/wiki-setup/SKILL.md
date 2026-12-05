@@ -290,6 +290,11 @@ inconclusive sessions are skipped automatically.
 
 **Installation steps:**
 
+Run `obsidian-wiki hooks install`. It registers the SessionStart recap, the PreCompact capture
+(keeps capture candidates through a compaction) and this Stop hook in `~/.claude/settings.json`,
+appending without touching other hooks; `obsidian-wiki hooks status` checks them. Use the manual
+steps below only when the CLI is older than the `hooks` command:
+
 1. Find the obsidian-wiki repo path. If `OBSIDIAN_WIKI_REPO` is set in config, use that.
    Otherwise, check common locations: `~/Documents/projects/obsidian-wiki`, `~/obsidian-wiki`,
    or ask the user.
