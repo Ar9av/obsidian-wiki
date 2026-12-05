@@ -53,7 +53,7 @@ config separately, and rejects `--project`, `--project-only`, and `--remote`.
 
 ### Session hooks
 
-Claude Code hooks bracket a session: `wiki-session-recap.sh` at SessionStart injects the vault's memory, `wiki-stop-capture.sh` at Stop nudges a capture. `wiki-precompact-capture.sh` at PreCompact asks the compaction summary to keep a "Wiki capture candidates" list, so findings from before a compaction are still there when Stop nudges. It never blocks compaction; turn it off with `WIKI_PRECOMPACT_CAPTURE=off`.
+Claude Code hooks bracket a session: `wiki-session-recap.sh` at SessionStart injects the vault's memory, `wiki-stop-capture.sh` at Stop nudges a capture, and `wiki-auto-sync.sh` at both syncs a vault that has a git remote (`OBSIDIAN_AUTO_SYNC=off` disables it). `wiki-precompact-capture.sh` at PreCompact asks the compaction summary to keep a "Wiki capture candidates" list, so findings from before a compaction are still there when Stop nudges. It never blocks compaction; turn it off with `WIKI_PRECOMPACT_CAPTURE=off`.
 
 A third, `wiki-prompt-recall.sh` at UserPromptSubmit, is opt-in: it adds up to 4 relevant note links with their summaries (about 900 characters) to a prompt, and nothing when no note clearly matches. It runs `obsidian-wiki recall --hook`. `hooks install` never adds it; register it by name.
 
@@ -699,7 +699,7 @@ Jobs with no cost recorded show `-`; the report never estimates a figure. `wiki-
 
 | Command | What it does |
 |---|---|
-| `sync [--vault PATH\|@name]` | Stage, commit, and push pending vault changes. `@work` syncs the vault from `config.work`, so each named vault pushes to its own repo |
+| `sync [--vault PATH\|@name] [--hook]` | Commit, pull and push. Notes merge by the wiki's rules; what still collides is kept as a `*.sync-conflict-*` copy. `@work` syncs the vault from `config.work`, so each named vault pushes to its own repo. `--hook` is what the auto-sync hook runs: quiet, one run per vault at a time, never fails |
 | `sync-setup <remote>` | Configure GitHub sync (git init, `.gitignore`, remote) |
 | `undo [--pending]` | `git revert` the vault's last commit; `--pending` undoes uncommitted changes (e.g. an ingest you have not synced). The undo is itself a commit, so it is recoverable, and it never pushes |
 

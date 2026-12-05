@@ -12,9 +12,12 @@ there's nothing to go stale if the user changes it with plain git commands.
 
 from __future__ import annotations
 
+import hashlib
 import re
+import socket
 import subprocess
-from datetime import datetime
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 GITIGNORE_CONTENT = (
@@ -124,6 +127,11 @@ def run_sync(vault_path: Path) -> tuple[int, str]:
         return 1, f"wiki-sync: vault not found at '{vault_path}'"
     if not (vault_path / ".git").is_dir():
         return 1, "wiki-sync: vault is not a git repo — run `obsidian-wiki sync-setup <remote>` first"
+    if get_remote(vault_path) is not None:
+        # Commit, bring in what other machines and agents pushed (merged by the wiki rules), push.
+        from obsidian_wiki.memory import memory_lock
+
+        return pull_and_push(vault_path, lock=lambda: memory_lock(vault_path, timeout=60), label=None)
 
     add = _stage(vault_path)
     if add.returncode != 0:
@@ -210,16 +218,98 @@ def bootstrap_remote(vault_path: Path, remote: str) -> str:
     return "wiki-sync: initialised git in the existing vault; the first sync pushes it"
 
 
-def pull_and_push(vault_path: Path, lock=None) -> tuple[int, str]:
+# --- merging: wiki rules first, conflict copies for the rest -----------------
+
+MERGE_DRIVER = "obsidian-wiki"
+
+
+def _ensure_merge_rules(vault_path: Path) -> None:
+    """Merge notes with the wiki rules (obsidian_wiki.merge) in this clone.
+
+    Lives in `.git/info/attributes` and the repo's local config, so no file of
+    the user's changes and other clones of the vault are unaffected.
+    """
+    attributes = vault_path / ".git" / "info" / "attributes"
+    attributes.parent.mkdir(parents=True, exist_ok=True)
+    rule = f"*.md merge={MERGE_DRIVER}"
+    have = attributes.read_text(encoding="utf-8").splitlines() if attributes.is_file() else []
+    if rule not in have:
+        with attributes.open("a", encoding="utf-8") as fh:
+            fh.write(f"# obsidian-wiki: merge notes by the wiki's rules\n{rule}\n")
+    python = Path(sys.executable).as_posix()
+    _git(vault_path, "config", f"merge.{MERGE_DRIVER}.name", "obsidian-wiki note merge")
+    _git(vault_path, "config", f"merge.{MERGE_DRIVER}.driver", f'"{python}" -m obsidian_wiki.merge %O %A %B %P')
+
+
+def conflict_copy_path(path: str, writer: str, when: datetime | None = None) -> str:
+    """`concepts/x.md` → `concepts/x.sync-conflict-<writer>-<UTC time>.md`, the hosted hub's naming."""
+    stamp = (when or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    slug = re.sub(r"[^a-z0-9]+", "-", writer.lower()).strip("-")[:40] or "writer"
+    stem, dot, suffix = path.rpartition(".")
+    if not dot or "/" in suffix:
+        stem, suffix = path, ""
+    return f"{stem}.sync-conflict-{slug}-{stamp}" + (f".{suffix}" if suffix else "")
+
+
+def _rebasing(vault_path: Path) -> bool:
+    git_dir = vault_path / ".git"
+    return (git_dir / "rebase-merge").is_dir() or (git_dir / "rebase-apply").is_dir()
+
+
+def _settle_rebase(vault_path: Path) -> list[str]:
+    """Finish a stopped rebase: where both sides changed a note and the wiki
+    merge could not join them, keep the remote's note and save this machine's
+    text beside it as a conflict copy. An edit beats a delete. Returns the
+    copies made; raises RuntimeError if the rebase still cannot finish.
+    """
+    copies: list[str] = []
+    # Host plus a short id of this checkout: agents on one machine each keep their own clone.
+    checkout = hashlib.sha1(str(vault_path.resolve()).encode("utf-8")).hexdigest()[:4]
+    writer = f"{socket.gethostname().split('.')[0] or 'machine'}-{checkout}"
+    for _ in range(500):
+        if not _rebasing(vault_path):
+            return copies
+        unmerged = _git(vault_path, "ls-files", "-u", "-z").stdout.split("\0")
+        stages: dict[str, set[str]] = {}
+        for entry in filter(None, unmerged):
+            meta, _, path = entry.partition("\t")
+            stages.setdefault(path, set()).add(meta.split()[2])
+        for path, have in stages.items():
+            # Mid-rebase, stage 2 ("ours") is the remote side, stage 3 ("theirs") this machine's commit.
+            if "2" in have and "3" in have:
+                local = subprocess.run(["git", "-C", str(vault_path), "show", f":3:{path}"], capture_output=True).stdout
+                copy = conflict_copy_path(path, writer)
+                n = 2
+                while (vault_path / copy).exists():
+                    copy = conflict_copy_path(path, f"{writer}-{n}")
+                    n += 1
+                (vault_path / copy).parent.mkdir(parents=True, exist_ok=True)
+                (vault_path / copy).write_bytes(local)
+                _git(vault_path, "checkout", "--ours", "--", path)
+                _git(vault_path, "add", "--", path, copy)
+                copies.append(copy)
+            else:  # one side deleted it: keep the side that still has it
+                _git(vault_path, "checkout", "--ours" if "2" in have else "--theirs", "--", path)
+                _git(vault_path, "add", "--", path)
+        step = _git(vault_path, "-c", "core.editor=true", "rebase", "--continue")
+        if step.returncode != 0 and _rebasing(vault_path) and not _git(vault_path, "ls-files", "-u").stdout:
+            _git(vault_path, "rebase", "--skip")  # the commit became empty once resolved
+    _git(vault_path, "rebase", "--abort")
+    raise RuntimeError("the rebase did not finish")
+
+
+def pull_and_push(vault_path: Path, lock=None, label: str | None = "server") -> tuple[int, str]:
     """Commit local changes, rebase onto the remote, push. Returns (exit_code, message).
 
     `lock` is a context-manager factory held around the steps that touch the
     working tree (add/commit/rebase), so a server can keep its own writes out
     of a half-applied rebase. Fetch and push run outside it.
 
-    On a rebase conflict the rebase is aborted and the local commit kept: no
-    edit from either side is lost, and the next cycle retries after a human
-    resolves it.
+    Notes merge by the wiki's rules (obsidian_wiki.merge). Where both sides
+    changed the same lines, the remote's note stays and this machine's text is
+    saved beside it as `<note>.sync-conflict-<host>-<time>.md`, committed and
+    pushed like any note: nothing is lost and sync never stalls. Resolve by
+    editing the note and deleting the copy.
     """
     from contextlib import nullcontext
 
@@ -229,6 +319,7 @@ def pull_and_push(vault_path: Path, lock=None) -> tuple[int, str]:
     if get_remote(vault_path) is None:
         return 1, "wiki-sync: vault has no origin remote"
     _ensure_excludes(vault_path)
+    _ensure_merge_rules(vault_path)
 
     with guard():
         add = _stage(vault_path)
@@ -236,39 +327,49 @@ def pull_and_push(vault_path: Path, lock=None) -> tuple[int, str]:
             return 1, f"wiki-sync: git add failed: {add.stderr.strip()}"
         committed = _git(vault_path, "diff", "--cached", "--quiet").returncode != 0
         if committed:
-            commit = _git(vault_path, "commit", "-q", "-m", f"sync {datetime.now():%Y-%m-%d %H:%M} (server)")
+            message = f"sync {datetime.now():%Y-%m-%d %H:%M}" + (f" ({label})" if label else "")
+            commit = _git(vault_path, "commit", "-q", "-m", message)
             if commit.returncode != 0:
                 return 1, f"wiki-sync: git commit failed: {commit.stderr.strip()}"
 
-    fetch = _git(vault_path, "fetch", "-q", "origin")
-    if fetch.returncode != 0:
-        return 1, f"wiki-sync: git fetch failed: {redact_remote(fetch.stderr.strip())}"
+    copies: list[str] = []
+    # Another machine can push between our fetch and our push; then fetch, merge and try again.
+    for attempt in range(5):
+        fetch = _git(vault_path, "fetch", "-q", "origin")
+        if fetch.returncode != 0:
+            return 1, f"wiki-sync: git fetch failed: {redact_remote(fetch.stderr.strip())}"
 
-    branch = _git(vault_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    upstream = f"origin/{branch}"
-    remote_has_branch = _git(vault_path, "rev-parse", "--verify", "-q", upstream).returncode == 0
-    has_head = _git(vault_path, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
+        branch = _git(vault_path, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        upstream = f"origin/{branch}"
+        remote_has_branch = _git(vault_path, "rev-parse", "--verify", "-q", upstream).returncode == 0
+        has_head = _git(vault_path, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
 
-    if remote_has_branch and has_head:
-        with guard():
-            # --autostash: a write can land between the commit above and here.
-            rebase = _git(vault_path, "rebase", "-q", "--autostash", upstream)
-            if rebase.returncode != 0:
-                _git(vault_path, "rebase", "--abort")
-                return 1, (
-                    f"wiki-sync: conflict rebasing onto {upstream}; local commits kept, "
-                    "nothing pushed — resolve it in a clone and push, the next cycle picks it up"
-                )
+        if remote_has_branch and has_head:
+            with guard():
+                # --autostash: a write can land between the commit above and here.
+                rebase = _git(vault_path, "rebase", "-q", "--autostash", upstream)
+                if rebase.returncode != 0:
+                    try:
+                        copies += _settle_rebase(vault_path)
+                    except RuntimeError:
+                        return 1, (
+                            f"wiki-sync: conflict rebasing onto {upstream}; local commits kept, "
+                            "nothing pushed — resolve it in a clone and push, the next cycle picks it up"
+                        )
+        kept = (f"; kept {len(copies)} conflict cop{'y' if len(copies) == 1 else 'ies'} "
+                f"({', '.join(copies)}): keep what you want in the note, then delete the copy") if copies else ""
 
-    if not has_head:
-        return 0, "wiki-sync: nothing to sync yet"
-    ahead = _git(vault_path, "rev-list", "--count", f"{upstream}..HEAD") if remote_has_branch else None
-    if ahead is not None and ahead.stdout.strip() == "0":
-        return 0, "wiki-sync: up to date"
-    push = _git(vault_path, "push", "-q", "-u", "origin", f"HEAD:{branch}")
-    if push.returncode != 0:
-        return 1, f"wiki-sync: git push failed: {redact_remote(push.stderr.strip())}"
-    return 0, f"wiki-sync: pushed to {redact_remote(get_remote(vault_path) or 'origin')}"
+        if not has_head:
+            return 0, "wiki-sync: nothing to sync yet"
+        ahead = _git(vault_path, "rev-list", "--count", f"{upstream}..HEAD") if remote_has_branch else None
+        if ahead is not None and ahead.stdout.strip() == "0":
+            return 0, "wiki-sync: up to date"
+        push = _git(vault_path, "push", "-q", "-u", "origin", f"HEAD:{branch}")
+        if push.returncode == 0:
+            return 0, f"wiki-sync: pushed to {redact_remote(get_remote(vault_path) or 'origin')}{kept}"
+        if "rejected" not in push.stderr or attempt == 4:
+            return 1, f"wiki-sync: git push failed: {redact_remote(push.stderr.strip())}"
+    return 1, "wiki-sync: git push failed"  # unreachable
 
 
 def run_undo(vault_path: Path, pending: bool = False) -> tuple[int, str]:

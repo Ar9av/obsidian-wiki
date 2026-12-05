@@ -196,7 +196,7 @@ class TestRunSync:
         run_sync(vault)
         code, message = run_sync(vault)
         assert code == 0
-        assert "nothing to commit" in message
+        assert "up to date" in message
 
 
 class TestRunUndo:
