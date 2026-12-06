@@ -211,6 +211,8 @@ The Dockerized server exposes the same surface, so an agent that reaches the vau
 | `memory_sync` | `POST /v1/memory/sync` | Reconcile after writes, under one lock |
 | `memory_forget` | — (MCP only) | Archive a page to `_archives/forgotten/` (recoverable); no REST route on purpose, so removing pages stays a deliberate agent action |
 
+The hosted workspace serves the same memory from the synced `hot.md`, `_meta/profile.md` and `_meta/todos.md`: every MCP agent gets it in the server instructions when it connects (expired facts and closed threads left out), and its `memory_recap` tool refreshes it. A connection limited to some notes only gets the memory files inside its reach.
+
 `memory_sync` returns **409** on an unmigrated vault rather than clobbering it, matching the CLI's refusal. Page writes through the API now go through the shared writer too, so they produce the same parseable log line as every other operation.
 
 ## For skill authors
