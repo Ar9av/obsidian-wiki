@@ -136,8 +136,21 @@ apply values         ←  {fills:[…]}             ←  3. validated {id, value
 The split is the point. **Retrieval never calls a model** — `context-pack` is
 plain ranking over the vault, the same machinery `wiki-context-pack` uses. The
 model is handed the pages and does one narrow job: map facts onto fields. That
-keeps each fill to a single CLI invocation and means the model never gets to
+keeps each fill to a single model call and means the model never gets to
 decide what "searching your vault" means.
+
+Retrieval runs one search per kind of question rather than one over the whole
+form: the form's title, each open-ended question, the short fact fields, and,
+when the form asks for a name, email or link, an identity search. Each search
+contributes its best pages in turn, and the top 14 are read in full. If your
+profile has a name (`obsidian-wiki memory profile set name "…"`), the entity
+page about you is always read too.
+
+Fact fields — names, contact details, links, dates, yes/no and eligibility
+questions — are filled only with a value a page states outright. Open-ended
+questions may get a first-person **draft** built from your pages, marked
+"draft, check it" and capped at 50% confidence; a draft is never used for a
+fact field or a choice from a list.
 
 Filled fields are outlined green (confidence ≥ 0.7) or red (below it, worth
 re-reading) and carry a tooltip naming their source page. The popup lists every

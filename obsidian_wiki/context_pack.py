@@ -25,6 +25,14 @@ _SECTION_HEADING_RE = re.compile(r"^[ ]{0,3}(#{1,})\s+(.+?)\s*$")
 _ATX_CLOSING_MARKERS_RE = re.compile(r"\s+#+\s*$")
 _TOKEN_RE = re.compile(r"[\w./+#-]+", re.UNICODE)
 _STOP_WORDS = frozenset({"a", "an", "and", "are", "do", "for", "how", "in", "is", "of", "or", "the", "to", "what"})
+# Question scaffolding: matched as substrings, these hit nearly every page
+# ("your" is inside "choose-your-boundary-…") and say nothing about the topic.
+_QUERY_STOP_WORDS = _STOP_WORDS | frozenset({
+    "about", "any", "can", "describe", "did", "does", "have", "has", "had", "here", "into",
+    "it", "its", "on", "our", "over", "please", "should", "that", "their", "them", "there",
+    "this", "was", "were", "when", "where", "which", "who", "why", "will", "with", "would",
+    "you", "your", "yours", "we", "us", "be", "been", "by", "from", "at", "as", "if", "so",
+})
 
 
 class ContextError(RuntimeError):
@@ -225,20 +233,42 @@ def _stem(raw: str) -> str:
 
 
 def _terms(topic: str) -> tuple[str, ...]:
-    return tuple(_stem(raw) for raw in _TOKEN_RE.findall(topic) if raw and raw.casefold() not in _STOP_WORDS)
+    # Sentence punctuation is not part of a word: "why." would otherwise be a
+    # rare term that matches almost nothing and so gets a huge weight.
+    stripped = (raw.rstrip(".,:;!?") for raw in _TOKEN_RE.findall(topic))
+    words = (raw for raw in stripped if raw and raw.casefold() not in _QUERY_STOP_WORDS)
+    return tuple(dict.fromkeys(_stem(raw) for raw in words))
 
 
-def _topic_score(page: PageRecord, topic: str, terms: Iterable[str]) -> float:
+def _idf(pages: list[PageRecord], terms: Iterable[str]) -> dict[str, float]:
+    """BM25 inverse document frequency: a term in every page is worth ~0, a rare one a lot.
+
+    Without it a question's filler words outvote its one meaningful word.
+    """
+    texts = [f"{p.title} {' '.join(p.aliases)} {' '.join(p.tags)} {p.summary} {p.path} {p.body}".casefold() for p in pages]
+    total = len(texts)
+    idf = {}
+    for term in terms:
+        df = sum(term in text for text in texts)
+        idf[term] = math.log(1 + (total - df + 0.5) / (df + 0.5))
+    return idf
+
+
+def _topic_score(page: PageRecord, topic: str, terms: Iterable[str], idf: dict[str, float] | None = None) -> float:
     phrase = topic.strip().casefold()
     title, aliases, tags = page.title.casefold(), " ".join(page.aliases).casefold(), " ".join(page.tags).casefold()
     summary, path, body = page.summary.casefold(), page.path.casefold(), page.body.casefold()
     score = 10.0 if phrase and (phrase == title or phrase in aliases) else 0.0
+    # BM25-style body weight: repeats count, with diminishing returns, normalised for length.
+    length_norm = 0.25 + 0.75 * min(len(body) / 6000, 4.0)
     for term in terms:
-        score += 5.0 if term in title or term in aliases else 0.0
-        score += 3.0 if term in tags else 0.0
-        score += 2.0 if term in summary else 0.0
-        score += 1.5 if term in path else 0.0
-        score += 1.0 if term in body else 0.0
+        weight = 5.0 if term in title or term in aliases else 0.0
+        weight += 3.0 if term in tags else 0.0
+        weight += 2.0 if term in summary else 0.0
+        weight += 1.5 if term in path else 0.0
+        hits = body.count(term)
+        weight += 2.0 * hits / (hits + 1.2 * length_norm) if hits else 0.0
+        score += weight * (idf.get(term, 1.0) if idf is not None else 1.0)
     return score
 
 
@@ -248,7 +278,9 @@ def rank_pages(pages: list[PageRecord], topic: str, *, recent: bool = False, lim
         return [(page, 1.0) for page in ordered[:limit]]
     if not topic.strip():
         raise ContextError("missing_topic", "topic is required unless --recent is used")
-    ranked = [(page, _topic_score(page, topic, _terms(topic))) for page in pages]
+    terms = _terms(topic)
+    idf = _idf(pages, terms)
+    ranked = [(page, _topic_score(page, topic, terms, idf)) for page in pages]
     ranked = [item for item in ranked if item[1] > 0]
     ranked.sort(key=lambda item: (-item[1], TIER_ORDER.get(item[0].tier, 1), item[0].path))
     return ranked[:limit]

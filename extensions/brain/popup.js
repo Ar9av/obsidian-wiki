@@ -393,14 +393,15 @@ fillButton.addEventListener("click", async () => {
     }
 
     const fills = response.fills || [];
+    const hint = response.hint ? `\n\n${response.hint}` : "";
     if (!fills.length) {
       // "Found nothing" and "found plenty, none of it answered these fields"
       // call for completely different responses, so never merge the two.
       const pages = response.meta?.pages_included ?? 0;
       setStatus(
-        pages
+        (pages
           ? `Read ${pages} pages, but none of them answer these fields.`
-          : response.note || "Nothing in your vault matched this form.",
+          : response.note || "Nothing in your vault matched this form.") + hint,
         "error",
       );
       return;
@@ -414,7 +415,7 @@ fillButton.addEventListener("click", async () => {
 
     renderResults(fills, form);
     setStatus(
-      `Filled ${fills.length} of ${form.fields.length}. Review before submitting.`,
+      `Filled ${fills.length} of ${form.fields.length}. Review before submitting.${hint}`,
       "success",
     );
   } catch (error) {
@@ -429,6 +430,9 @@ async function activeTab() {
   if (!tab?.id) throw new Error("No active tab found.");
   if (/^(chrome|edge|about|chrome-extension):/.test(tab.url || "")) {
     throw new Error("Chrome blocks scripting on internal browser pages.");
+  }
+  if (/^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)/.test(tab.url || "")) {
+    throw new Error("Chrome doesn't let extensions read or fill the Chrome Web Store. Open another page and try again.");
   }
   return tab;
 }
@@ -464,7 +468,7 @@ function renderResults(fills, form) {
 
     const meta = document.createElement("p");
     meta.className = "result-meta";
-    meta.textContent = `${Math.round((fill.confidence ?? 0) * 100)}% · ${fill.source || "vault"}`;
+    meta.textContent = `${fill.draft ? "draft, check it · " : ""}${Math.round((fill.confidence ?? 0) * 100)}% · ${fill.source || "vault"}`;
 
     item.append(label, value, meta);
     resultsList.append(item);
