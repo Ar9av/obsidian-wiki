@@ -136,3 +136,4 @@ exclude = [
 ".claude/hooks/wiki-session-recap.sh" = ".claude/hooks/wiki-session-recap.sh"
 ".claude/hooks/wiki-prompt-recall.sh" = ".claude/hooks/wiki-prompt-recall.sh"
 ".claude/hooks/wiki-precompact-capture.sh" = ".claude/hooks/wiki-precompact-capture.sh"
+".claude/hooks/wiki-auto-sync.sh" = ".claude/hooks/wiki-auto-sync.sh"
