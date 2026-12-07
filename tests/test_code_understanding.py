@@ -355,3 +355,24 @@ def test_builtin_rg_never_parses_seed_names_as_options(tmp_path: Path) -> None:
 
     assert result["seed_files"] == ["--pre=x/run.sh"]
     assert not marker.exists(), "rg ran a preprocessor named by a repository file"
+
+
+def test_codegraph_output_is_read_as_utf8(tmp_path: Path) -> None:
+    """codegraph prints UTF-8 JSON. text=True would decode it with the locale
+    codec: mojibake in the symbol names on Windows (cp1252), and, for bytes the
+    codec cannot map (0xC1 0x81 ...), a None stdout that crashed json.loads."""
+    project = make_project(tmp_path, {"src/foo.py": "class Foo:\n    pass\n"})
+    bin_path = make_fake_codegraph_bin(tmp_path)
+
+    result = code_understand(
+        project,
+        backend_flag="codegraph",
+        changed=["src/foo.py"],
+        env={
+            "CODE_UNDERSTANDING_CODEGRAPH_BIN": str(bin_path),
+            "FAKE_CODEGRAPH_NONASCII": "1",
+        },
+    )
+
+    symbols = {item["symbol"] for item in result["focus_map"]}
+    assert "Foo_Áé" in symbols or "caller_of_Foo_Áé" in symbols

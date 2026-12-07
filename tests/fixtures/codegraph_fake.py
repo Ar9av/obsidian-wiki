@@ -15,6 +15,9 @@ deterministic — the fake never reads the project — driven by one env var:
 
   FAKE_CODEGRAPH_MODE=broke  -> print an error to stderr and exit 1 for
                                every command.
+  FAKE_CODEGRAPH_NONASCII=1  -> add non-ASCII characters to the symbol names in
+                               the JSON output and write that JSON as raw UTF-8
+                               bytes, as the real (Node) CLI does.
 
 Stdlib only; intended to be executed as a binary (shebang + chmod +x).
 """
@@ -33,6 +36,8 @@ def _fake_hash(name: str) -> str:
 
 
 def _affected_entry(name: str, file_path: str = "src/foo.py", start_line: int = 5) -> dict:
+    if os.environ.get("FAKE_CODEGRAPH_NONASCII"):
+        name += "_" + chr(0xC1) + chr(0xE9)
     return {
         "name": name,
         "kind": "function",
@@ -142,7 +147,10 @@ def _target_dir(args: list[str]) -> Path:
 
 
 def _emit(payload: dict | list, json_out: bool, *, human_lines: list[str]) -> None:
-    if json_out:
+    if json_out and os.environ.get("FAKE_CODEGRAPH_NONASCII"):
+        sys.stdout.buffer.write(json.dumps(payload, ensure_ascii=False).encode("utf-8") + bytes([10]))
+        sys.stdout.buffer.flush()
+    elif json_out:
         print(json.dumps(payload))
     else:
         for line in human_lines:
