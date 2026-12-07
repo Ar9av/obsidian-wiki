@@ -33,7 +33,7 @@ import hashlib
 import json
 from contextlib import contextmanager
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Optional, Sequence
@@ -384,6 +384,7 @@ class PageInfo:
     updated: str
     lifecycle: str
     contradicts: tuple
+    created: str = ""
 
 
 def _summary_from_body(body: str) -> str:
@@ -450,6 +451,7 @@ def page_from_path(path: Path, vault: Path) -> PageInfo:
         updated=str(values.get("updated") or "").strip(),
         lifecycle=str(values.get("lifecycle") or "").strip(),
         contradicts=_contradicts_targets(values),
+        created=str(values.get("created") or "").strip(),
     )
 
 
@@ -592,6 +594,131 @@ def _hub_page(vault: Path, page: PageInfo, count: int) -> PageInfo:
     return replace(page, title=title)
 
 
+#: A generated folder index larger than this is split into files under
+#: ``<folder>/_index/``. Half of lint's ``OVERSIZED_PAGE_BYTES``: Obsidian's
+#: renderer runs out of memory on a 1-2 MB file (#311).
+INDEX_SPLIT_BYTES = 500_000
+#: Where a folder's split index files live. Every page scan skips it (see
+#: ``vault.SKIP_DIRS``): the files are catalogs, not pages.
+INDEX_SPLIT_DIR = "_index"
+_YEAR_RE = re.compile(r"^(?:19|20)\d{2}(?!\d)")
+
+
+def _page_year(page: PageInfo) -> Optional[str]:
+    """A file name that starts with a year (``2024-03-01-standup``), else the
+    ``created`` date. Only a leading year: ``ref-2048`` is a number, not a date."""
+    match = _YEAR_RE.match(PurePosixPath(page.path).stem) or _YEAR_RE.match(page.created)
+    return match.group(0) if match else None
+
+
+def _catalog(title: str, lines: Sequence, summary: str = "") -> str:
+    summary = f"summary: {summary}\n" if summary else ""
+    return (
+        f"---\ntitle: {title}\n{summary}generated_by: {GENERATED_MARKER} index\n---\n\n"
+        f"# {title}\n\n" + "\n".join(lines) + "\n"
+    )
+
+
+def _chunks(rows: Sequence, header_bytes: int) -> list:
+    """Consecutive runs of ``(page, line)`` rows, each fitting the split budget."""
+    chunks, current, size = [], [], header_bytes
+    for row in rows:
+        cost = len(row[1].encode("utf-8")) + 1
+        if current and size + cost > INDEX_SPLIT_BYTES:
+            chunks.append(current)
+            current, size = [], header_bytes
+        current.append(row)
+        size += cost
+    return chunks + [current] if current else chunks
+
+
+def _folder_indexes(vault: Path, pages: Sequence, link_format: str) -> tuple:
+    """Generate each top-level folder's ``index.md``, split when it grows large.
+
+    Returns ``(pages, hubs, files)``. ``pages`` drops the folder indexes this
+    tool wrote earlier; ``hubs`` holds one in-memory page per generated folder
+    index, so the root collapses a folder even before its file is on disk;
+    ``files`` maps each generated path whose text changes to that text, or to
+    ``None`` for a stale file this tool wrote (an old split, a folder that
+    emptied). A folder whose ``index.md`` lacks the ``generated_by`` marker is
+    a human's hub and is left alone.
+
+    Past ``INDEX_SPLIT_BYTES`` the folder index links to split files instead:
+    by year when every entry's file name or ``created`` date carries one, so a
+    page only changes file when its own year does, otherwise in ordered parts.
+    """
+    owned = {
+        page.path for page in pages
+        if page.path.count("/") == 1 and page.path.endswith("/index.md")
+        and is_generated(vault / page.path)
+    }
+    pages = [page for page in pages if page.path not in owned]
+    hand_written = {page.category for page in pages if page.path == f"{page.category}/index.md"}
+    by_folder: dict = {}
+    for page in pages:
+        if page.category and page.category not in hand_written:
+            by_folder.setdefault(page.category, []).append(page)
+
+    files: dict = {path: None for path in owned}
+    for path in vault.glob(f"*/{INDEX_SPLIT_DIR}/*.md"):
+        if is_generated(path):
+            files[path.relative_to(vault).as_posix()] = None
+
+    hubs = []
+    for folder, members in by_folder.items():
+        title = _heading_for(folder)
+        summary = f"Every page under {folder}/."
+        entries, counts = collapse_folder_hubs(vault, members)
+        rows = [
+            (page, _index_entry(page, link_format, hub_pages=counts.get(page.path)))
+            for page in sorted(entries, key=lambda p: (p.title.casefold(), p.path))
+        ]
+        text = _catalog(title, [line for _, line in rows], summary)
+        if len(text.encode("utf-8")) > INDEX_SPLIT_BYTES:
+            years = [_page_year(page) for page, _ in rows]
+            groups: dict = {}
+            for year, row in zip(years, rows):
+                groups.setdefault(year if all(years) else None, []).append(row)
+            links = []
+            for key, group in sorted(groups.items(), key=lambda item: item[0] or ""):
+                header = len(_catalog(f"{title} — {key or ''}-part-00000", []).encode("utf-8"))
+                chunks = _chunks(group, header)
+                for number, chunk in enumerate(chunks, 1):
+                    stem = key if key and len(chunks) == 1 else "-".join(filter(None, (key, f"part-{number}")))
+                    path = f"{folder}/{INDEX_SPLIT_DIR}/{stem}.md"
+                    files[path] = _catalog(f"{title} — {stem}", [line for _, line in chunk])
+                    split = PageInfo(path, folder, stem, "", (), "", "", ())
+                    count = sum(1 + counts.get(page.path, 0) for page, _ in chunk)
+                    links.append(_index_entry(split, link_format, hub_pages=count))
+            text = _catalog(title, links, summary)
+        files[f"{folder}/index.md"] = text
+        hubs.append(PageInfo(f"{folder}/index.md", folder, title, summary, (), "", "", ()))
+
+    changed = {}
+    for rel, text in files.items():
+        path = vault / rel
+        if text != (path.read_text(encoding="utf-8") if path.is_file() else None):
+            changed[rel] = text
+    return pages, hubs, changed
+
+
+def write_index_files(vault: Path, files: dict) -> None:
+    """Apply ``IndexResult.files``. Caller holds ``memory_lock``.
+
+    ponytail: each file is replaced atomically, but the set is not one
+    transaction with the root index; the files are derived, so an interrupted
+    run is repaired by the next ``memory index``.
+    """
+    for rel, text in files.items():
+        path = vault / rel
+        if text is not None:
+            atomic_write(path, text)
+            continue
+        path.unlink(missing_ok=True)
+        if path.parent.name == INDEX_SPLIT_DIR and not any(path.parent.iterdir()):
+            path.parent.rmdir()
+
+
 @dataclass(frozen=True)
 class IndexResult:
     added: tuple
@@ -599,6 +726,8 @@ class IndexResult:
     total: int
     changed: bool
     text: str
+    #: Folder index and split files to write (``None``: delete), with folder hubs on.
+    files: dict = field(default_factory=dict)
 
 
 def render_index(
@@ -745,9 +874,12 @@ def rebuild_index(
                     target = re.sub(r"\\(.)", r"\1", md.group(1) if md.group(1) is not None else md.group(2))
                     listed.add(target[:-3] if target.endswith(".md") else target)
 
-    entries, hub_counts = (
-        collapse_folder_hubs(vault, pages) if folder_hubs_enabled(existing) else (pages, {})
-    )
+    files: dict = {}
+    if folder_hubs_enabled(existing):
+        pages, hubs, files = _folder_indexes(vault, pages, link_format)
+        entries, hub_counts = collapse_folder_hubs(vault, pages + hubs)
+    else:
+        entries, hub_counts = pages, {}
     current = {page.path[:-3] for page in entries}
     added = tuple(sorted(current - listed))
     removed = tuple(sorted(listed - current))
@@ -758,15 +890,19 @@ def rebuild_index(
         extra_sections=extra,
         hub_counts=hub_counts,
     )
-    changed = text != existing
+    changed = text != existing or bool(files)
 
     if write and changed:
         if lock:
             with memory_lock(vault):
+                write_index_files(vault, files)
                 atomic_write(index, text)
         else:
+            write_index_files(vault, files)
             atomic_write(index, text)
-    return IndexResult(added=added, removed=removed, total=len(pages), changed=changed, text=text)
+    return IndexResult(
+        added=added, removed=removed, total=len(pages), changed=changed, text=text, files=files,
+    )
 
 
 # --------------------------------------------------------------------------
@@ -1795,6 +1931,9 @@ def sync_memory(vault: Path, verb: Optional[str] = None, fields: Optional[dict] 
         if line:
             log += ("" if not log or log.endswith(chr(10)) else chr(10)) + line + chr(10)
         if not check:
+            # Folder indexes first: the root index must never link to one
+            # that is not on disk yet.
+            write_index_files(vault, index.files)
             commit(vault, {"log.md": log if line or old_log is not None else None,
                            "index.md": index.text, "hot.md": hot.text})
         return {"line": line, "index": index, "hot": hot, "skipped": "", "already_applied": False}

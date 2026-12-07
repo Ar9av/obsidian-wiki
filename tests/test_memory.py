@@ -332,12 +332,18 @@ def test_folder_hubs_link_a_sub_wiki_once_instead_of_inlining_it(vault: Path) ->
 
     result = mem.rebuild_index(vault)
     text = (vault / "index.md").read_text(encoding="utf-8")
-    assert "- [[projects/alpha/index|Alpha Project]] — Everything about alpha. (3 pages)" in text
+    assert "- [[projects/index|Projects]] — Every page under projects/. (4 pages)" in text
+    assert "- [[concepts/index|Concepts]] — Every page under concepts/. (1 page)" in text
+    for inlined in ("projects/alpha", "concepts/attention"):
+        assert inlined not in text
+    # One level down, the sub-wiki is still linked once, not inlined.
+    projects = (vault / "projects/index.md").read_text(encoding="utf-8")
+    assert "- [[projects/alpha/index|Alpha Project]] — Everything about alpha. (3 pages)" in projects
     for inlined in ("projects/alpha/concepts/plan", "projects/alpha/entities/bob", "projects/alpha/deep"):
-        assert inlined not in text  # including the nested hub: the outermost wins
-    assert "[[concepts/attention]]" in text  # pages outside a hub are unaffected
+        assert inlined not in projects  # including the nested hub: the outermost wins
+    assert "[[concepts/attention]]" in (vault / "concepts/index.md").read_text(encoding="utf-8")
     assert result.total == 6
-    assert "projects/alpha/index" in result.added
+    assert "projects/index" in result.added
     assert f"{mem.FOLDER_HUBS_KEY}: true" in text  # the switch survives the rebuild
     assert mem.rebuild_index(vault).changed is False
 
@@ -347,7 +353,99 @@ def test_folder_hub_title_falls_back_to_the_folder_name(vault: Path) -> None:
     hub.parent.mkdir(parents=True)
     hub.write_text("Just a list of links.\n", encoding="utf-8")
     _enable_hubs(vault)
-    assert "[[projects/beta-tool/index|Beta Tool]]" in mem.rebuild_index(vault).text
+    mem.rebuild_index(vault)
+    projects = (vault / "projects/index.md").read_text(encoding="utf-8")
+    assert "[[projects/beta-tool/index|Beta Tool]]" in projects
+
+
+def test_a_hand_written_folder_index_is_left_alone(vault: Path) -> None:
+    hub = vault / "concepts/index.md"
+    hub.write_text("# My concepts\n\nCurated by hand.\n", encoding="utf-8")
+    _enable_hubs(vault)
+    mem.rebuild_index(vault)
+    assert hub.read_text(encoding="utf-8") == "# My concepts\n\nCurated by hand.\n"
+    assert "[[concepts/index|My concepts]]" in (vault / "index.md").read_text(encoding="utf-8")
+    assert (vault / "entities/index.md").is_file()
+
+
+def _catalogued(vault: Path, folder: str) -> list:
+    """Every page link in a folder's generated index and its split files."""
+    texts = [(vault / folder / "index.md").read_text(encoding="utf-8")]
+    texts += [p.read_text(encoding="utf-8") for p in sorted((vault / folder / "_index").glob("*.md"))]
+    links = []
+    for text in texts:
+        links += [m for m in re.findall(r"^- \[\[([^\]|]+)", text, re.MULTILINE) if "/_index/" not in m]
+    return links
+
+
+def test_folder_hubs_split_a_large_folder_under_the_threshold(vault: Path) -> None:
+    """#399: a 1 MB flat index crashes Obsidian. Every generated index stays
+    under the split threshold, and every page is listed exactly once."""
+    summary = "s" * 400
+    journal = [f"journal/{2020 + i % 3}-01-01-entry-{i:04d}" for i in range(1500)]
+    refs = [f"references/ref-{i:04d}" for i in range(1200)]  # no year anywhere
+    for rel in journal:
+        _page(vault, f"{rel}.md", title=rel.rsplit("/", 1)[1], summary=summary)
+    for rel in refs:
+        _page(vault, f"{rel}.md", title=rel.rsplit("/", 1)[1], summary=summary)
+    _enable_hubs(vault)
+
+    mem.rebuild_index(vault)
+    generated = [vault / "index.md", *vault.glob("*/index.md"), *vault.glob("*/_index/*.md")]
+    assert all(path.stat().st_size <= mem.INDEX_SPLIT_BYTES for path in generated)
+    assert sorted(p.name for p in (vault / "journal/_index").glob("*.md")) == ["2020.md", "2021.md", "2022.md"]
+    assert sorted(p.name for p in (vault / "references/_index").glob("*.md")) == ["part-1.md", "part-2.md"]
+    assert sorted(_catalogued(vault, "journal")) == sorted(journal)
+    assert sorted(_catalogued(vault, "references")) == sorted(refs)
+    assert "- [[journal/_index/2021|2021]] (500 pages)" in (vault / "journal/index.md").read_text(encoding="utf-8")
+    root = (vault / "index.md").read_text(encoding="utf-8")
+    assert "- [[journal/index|Journal]] — Every page under journal/. (1500 pages)" in root
+    assert "entry-" not in root
+    # Lint resolves links into split files, counts their links as incoming (no
+    # page listed only there is an orphan), and doesn't flag the hubs' shared stem.
+    from obsidian_wiki.lint import lint_vault
+    findings = lint_vault(vault)["findings"]
+    assert not findings.get("broken_links") and not findings.get("duplicate_stems")
+    assert not findings.get("orphan_pages")
+
+
+def test_folder_index_rebuild_is_idempotent_and_drops_stale_splits(vault: Path, monkeypatch) -> None:
+    monkeypatch.setattr(mem, "INDEX_SPLIT_BYTES", 2_000)
+    for i in range(30):
+        _page(vault, f"journal/{2020 + i % 2}-01-{i:02d}.md", title=f"Day {i}", summary="x" * 60)
+    _enable_hubs(vault)
+
+    first = mem.sync_memory(vault, "INGEST", {"source": "a"})["index"]
+    assert first.files and (vault / "journal/_index").is_dir()
+    assert mem.rebuild_index(vault).changed is False
+
+    for path in sorted((vault / "journal").glob("2021-*.md")):
+        path.unlink()
+    for path in sorted((vault / "journal").glob("2020-*.md"))[5:]:
+        path.unlink()
+    result = mem.rebuild_index(vault)
+    assert result.changed
+    assert not (vault / "journal/_index").exists()  # small again: one flat folder index
+    assert len(_catalogued(vault, "journal")) == 5
+    assert mem.rebuild_index(vault).changed is False
+    # A folder that empties loses its generated index too.
+    for path in (vault / "journal").glob("2020-*.md"):
+        path.unlink()
+    mem.rebuild_index(vault)
+    assert not (vault / "journal/index.md").exists()
+
+
+def test_without_folder_hubs_the_index_and_folders_are_unchanged(vault: Path, tmp_path_factory) -> None:
+    """An opted-out vault gets exactly the index it always did, and no new files."""
+    for i in range(50):
+        _page(vault, f"journal/2024-01-{i:02d}.md", title=f"Day {i}", summary="x" * 60)
+    before = {p.relative_to(vault).as_posix() for p in vault.rglob("*")}
+    result = mem.rebuild_index(vault)
+    assert result.files == {}
+    after = {p.relative_to(vault).as_posix() for p in vault.rglob("*")}
+    assert after - before == {"index.md"}
+    expected = mem.render_index(mem.scan_pages(vault), preamble=mem._ensure_index_marker(""))
+    assert (vault / "index.md").read_text(encoding="utf-8") == expected
 
 
 # --------------------------------------------------------------------------

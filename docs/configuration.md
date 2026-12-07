@@ -68,7 +68,7 @@ Two keys sit in the frontmatter of the root `index.md` rather than in a config f
 | Key | What it does | Default |
 |---|---|---|
 | `timezone` | IANA zone for every stamp the memory writer produces (`2026-10-10T14:40:37-04:00`); `obsidian-wiki memory now` prints it for skills. `setup --timezone <zone>` writes it, and a new vault on a terminal is asked once | UTC, `Z` spelling |
-| `index_folder_hubs` | `true` lists a folder that has its own `index.md` once, as a hub, instead of inlining its pages | `false` |
+| `index_folder_hubs` | `true` writes each top-level folder's own `index.md` and lists it once in the root, as a hub, instead of inlining its pages; a folder index past 500 KB splits into `<folder>/_index/` files ([details](memory.md#what-is-generated-and-what-is-yours)) | `false` |
 
 ## Session hooks
 

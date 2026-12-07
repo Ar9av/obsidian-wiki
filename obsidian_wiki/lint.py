@@ -416,8 +416,11 @@ def lint_vault(
         else TRUST_REQUIRED_FRONTMATTER
     )
     pages = [_parse_page(path, vault) for path in iter_md(vault, SKIP_DIRS)]
+    # A large folder index is split into `<folder>/_index/` files, which no page
+    # scan visits: they are link targets, and their links count as incoming.
+    splits = [_parse_page(path, vault) for path in sorted(vault.glob("*/_index/*.md"))]
     page_index = PageIndex(
-        [page["path"] for page in pages]
+        [page["path"] for page in pages + splits]
         + [path.relative_to(vault).as_posix() for path in iter_instruction_files(vault, SKIP_DIRS)]
     )
     for page in pages:
@@ -435,6 +438,11 @@ def lint_vault(
             elif target != page["id"]:
                 incoming[target] += 1
         broken_links.extend(page.get("archive_broken", []))
+    for split in splits:
+        for raw in split["links"]:
+            target = page_index.resolve(raw, split["path"])
+            if target:
+                incoming[target] += 1
 
     # A link to an existing page whose `#Heading` / `#^block` is gone opens the page
     # at the top, silently. Only checked once the page itself resolves.
@@ -492,7 +500,10 @@ def lint_vault(
         graph_rel = graph_page.relative_to(vault).as_posix()
         if graph_rel in stub_paths:
             continue
-        stem_index[graph_page_slug(graph_page, vault)].append(graph_rel)
+        slug = graph_page_slug(graph_page, vault)
+        if slug in RESERVED_PAGE_STEMS:
+            continue  # folder hubs (`journal/index.md`) are linked by path, never by bare stem
+        stem_index[slug].append(graph_rel)
     duplicate_stems = [
         {"stem": stem, "pages": sorted(paths)}
         for stem, paths in sorted(stem_index.items())

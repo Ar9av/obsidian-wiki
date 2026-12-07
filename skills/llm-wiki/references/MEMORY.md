@@ -111,9 +111,14 @@ regenerated from disk; the preamble and any section whose heading is not a
 category are preserved verbatim. A hand-written "Reading queue" section
 survives. A stale entry for a deleted page does not.
 
-With `index_folder_hubs: true` in the root `index.md` frontmatter, a folder that
-has its own `index.md` is listed once, as a link to that index, instead of page
-by page. Read that sub-index when you need the pages inside it.
+With `index_folder_hubs: true` in the root `index.md` frontmatter, `memory index`
+and `memory sync` also write each top-level folder's own `index.md`, and the root
+lists each folder once, as a link to that index, instead of page by page. Read
+that folder index when you need the pages inside it. A large folder index links
+split files under `<folder>/_index/` (by year, e.g. `journal/_index/2024.md`, or
+`part-N.md`); read the one you need. These files are generated: never edit them
+by hand. A folder `index.md` without the `generated_by` marker is hand-written
+and is left alone.
 
 ## Read-only skills
 

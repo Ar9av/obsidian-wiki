@@ -503,7 +503,7 @@ A page in the trust ledger whose fingerprinted content changes (`created:`, body
 
 ### What is generated and what is yours
 
-`index.md` is **reconciled**, not overwritten. One section per category is regenerated from disk, and the preamble plus any section whose heading is not a category is preserved verbatim — a hand-written "Reading queue" section survives, a stale entry for a deleted page does not.
+`index.md` is **reconciled**, not overwritten. One section per category is regenerated from disk, and the preamble plus any section whose heading is not a category is preserved verbatim — a hand-written "Reading queue" section survives, a stale entry for a deleted page does not. With `index_folder_hubs: true` in its frontmatter, the same rebuild also writes each top-level folder's `index.md` and splits one past 500 KB into `<folder>/_index/` files; see [What is generated and what is yours](memory.md#what-is-generated-and-what-is-yours).
 
 `hot.md` is generated except for `## Key Takeaways`, which is the one slot a model writes on purpose. It carries across every rebuild unless `--takeaways` replaces it; `--takeaways -` reads the prose from stdin.
 
