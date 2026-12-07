@@ -494,12 +494,13 @@ async function saveRawHandle(handle) {
 // body, so nothing outside these bodies is in scope at run time.
 
 /**
- * Build a stable schema of the page's fillable fields.
+ * Build a schema of the page's fillable fields, one entry per question.
  *
- * Field identity is the whole game here — ids must survive between the read
- * and the write, and real forms routinely ship inputs with no id, no name, and
- * a label that is only a sibling <div>. So identity is positional (the index
- * into this same query) and the label is resolved through a fallback chain.
+ * Real forms ship inputs with no id, no name, and a label that is only a
+ * sibling <div>, so each control is tagged with data-ow-field: applyFills finds
+ * the same element after the model round trip without re-deriving anything.
+ * A radio group is one field — the question is its label, its options' labels
+ * are its options — and every radio in it also carries data-ow-option.
  */
 function extractFormSchema() {
   const isVisible = (element) => {
@@ -510,50 +511,59 @@ function extractFormSchema() {
     const rect = element.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0;
   };
+  // Styled forms often hide the real radio or checkbox and draw its label.
+  const isShown = (element) => isVisible(element)
+    || Array.from(element.labels || []).some(isVisible);
 
   // Generic control text that tells you nothing about what is being asked.
   // Google Forms puts aria-label="Your answer" on every paragraph field while
   // the real question lives behind aria-labelledby, so an aria-label has to
   // earn its place rather than win by being checked first.
   const GENERIC = /^(your answer|answer|response|text|input|value|field|untitled)$/i;
-  const meaningful = (text) => (text && !GENERIC.test(text.trim()) ? text.trim() : "");
+  const clean = (text) => (text || "").replace(/\s+/g, " ").replace(/\s*\*\s*$/, "").trim();
+  const meaningful = (text) => (text && !GENERIC.test(clean(text)) ? clean(text) : "");
+  const firstLine = (node) => clean((node.innerText || "").trim().split("\n")[0]).slice(0, 200);
+
+  // A label's text without the controls inside it: a <label> wrapping a
+  // <select> otherwise reads as the label plus every option.
+  const ownText = (node) => {
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll("select, textarea, input").forEach((child) => child.remove());
+    return clean(copy.textContent);
+  };
+
+  const ariaText = (element) => {
+    const labelledBy = (element.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.innerText || "")
+      .join(" ");
+    return meaningful(labelledBy) || meaningful(element.getAttribute("aria-label"));
+  };
 
   const labelFor = (element) => {
     // Ordered most to least reliable.
     if (element.id) {
       const explicit = document.querySelector(`label[for="${CSS.escape(element.id)}"]`);
-      const text = meaningful(explicit?.innerText);
+      const text = explicit && meaningful(ownText(explicit));
       if (text) return text;
     }
 
-    // Before aria-label: it points at real page text, so it survives generic
-    // placeholder labels on the control itself.
-    const labelledBy = element.getAttribute("aria-labelledby");
-    if (labelledBy) {
-      const text = labelledBy
-        .split(/\s+/)
-        .map((id) => document.getElementById(id)?.innerText.trim() || "")
-        .filter(Boolean)
-        .join(" ");
-      if (meaningful(text)) return text.replace(/\s*\*\s*$/, "").trim();
-    }
-
-    const aria = meaningful(element.getAttribute("aria-label"));
+    // Before a wrapping label: aria points at real page text.
+    const aria = ariaText(element);
     if (aria) return aria;
 
     const wrapping = element.closest("label");
-    if (wrapping?.innerText.trim()) return wrapping.innerText.trim();
+    if (wrapping && ownText(wrapping)) return ownText(wrapping);
 
     // Walk up looking for a container that holds exactly this control, and
-    // take its text minus the control's own — that is nearly always the label
-    // in div-soup forms.
+    // take its first line — that is nearly always the label in div-soup forms.
     let node = element.parentElement;
     for (let depth = 0; node && depth < 4; depth += 1, node = node.parentElement) {
-      if (node.querySelectorAll("input, select, textarea, [contenteditable='true']").length !== 1) {
+      if (node.querySelectorAll("input, select, textarea, [contenteditable]").length !== 1) {
         break;
       }
-      const text = (node.innerText || "").trim();
-      if (text) return text.split("\n")[0].slice(0, 200);
+      const text = firstLine(node);
+      if (text) return text;
     }
 
     return meaningful(element.getAttribute("placeholder"))
@@ -561,24 +571,77 @@ function extractFormSchema() {
       || "";
   };
 
-  const selector = "input, select, textarea, [contenteditable='true']";
+  // The question a group of radios or checkboxes answers: the fieldset legend,
+  // an ARIA group label, or the first line of the nearest container holding
+  // the whole group that is not itself one of the options.
+  const questionFor = (members, options) => {
+    const first = members[0];
+    const legend = first.closest("fieldset")?.querySelector("legend");
+    if (legend && clean(legend.innerText)) return clean(legend.innerText);
+
+    const group = first.closest("[role='radiogroup'], [role='group']");
+    const aria = group && ariaText(group);
+    if (aria) return aria;
+
+    let node = first.parentElement;
+    while (node && !members.every((member) => node.contains(member))) node = node.parentElement;
+    const optionSet = new Set(options.map((option) => option.toLowerCase()));
+    for (let depth = 0; node && node !== document.body && depth < 3; depth += 1, node = node.parentElement) {
+      const text = firstLine(node);
+      if (text && !optionSet.has(text.toLowerCase())) return text;
+    }
+    return "";
+  };
+
+  document.querySelectorAll("[data-ow-field]").forEach((node) => {
+    delete node.dataset.owField;
+    delete node.dataset.owOption;
+  });
+
   const skipTypes = new Set([
     "hidden", "submit", "button", "reset", "image", "file", "range", "color",
     "password",
   ]);
-
+  const selector = "input, select, textarea, [contenteditable]:not([contenteditable='false']), [role='radiogroup']";
   const fields = [];
+  const doneGroups = new Set();
+
   document.querySelectorAll(selector).forEach((element, index) => {
+    const id = `f${index}`;
     const tag = element.tagName.toLowerCase();
+
+    // ARIA radio groups (Google Forms) have no inputs to fill.
+    if (element.getAttribute("role") === "radiogroup") {
+      // Google's groups hold a hidden input for the value; real radios inside
+      // are handled as inputs instead.
+      if (element.querySelector("input[type='radio']") || !isVisible(element)) return;
+      const radios = Array.from(element.querySelectorAll("[role='radio']"));
+      const options = radios.map((radio) => meaningful(radio.getAttribute("aria-label"))
+        || clean(radio.dataset.value) || clean(radio.innerText));
+      if (!radios.length) return;
+      radios.forEach((radio, at) => {
+        radio.dataset.owField = id;
+        radio.dataset.owOption = options[at];
+      });
+      fields.push({
+        id,
+        label: ariaText(element) || questionFor(radios, options),
+        type: "radio",
+        options,
+        required: element.getAttribute("aria-required") === "true",
+      });
+      return;
+    }
+
     let type = tag === "input" ? (element.type || "text").toLowerCase() : tag;
     if (element.isContentEditable) type = "textarea";
 
     if (skipTypes.has(type)) return;
     if (element.disabled || element.readOnly) return;
-    if (!isVisible(element)) return;
+    if (!isShown(element)) return;
 
     const field = {
-      id: `f${index}`,
+      id,
       label: labelFor(element),
       type: type === "select-one" || type === "select" ? "select" : type,
       name: element.getAttribute("name") || "",
@@ -586,22 +649,45 @@ function extractFormSchema() {
       required: element.required === true,
     };
 
-    if (tag === "select") {
-      field.options = Array.from(element.options)
-        .map((option) => option.text.trim())
-        .filter((text) => text && !/^(select|choose|--)/i.test(text));
+    if (type === "radio" || type === "checkbox") {
+      const members = element.name
+        ? Array.from(document.querySelectorAll(`input[type="${type}"][name="${CSS.escape(element.name)}"]`))
+          .filter((member) => member.form === element.form && !member.disabled && isShown(member))
+        : [element];
+      const options = members.map(labelFor);
+
+      if (type === "radio") {
+        // The group's first radio stands for the whole group.
+        if (doneGroups.has(members[0])) return;
+        doneGroups.add(members[0]);
+        members.forEach((member, at) => {
+          member.dataset.owField = id;
+          member.dataset.owOption = options[at];
+        });
+        field.label = questionFor(members, options) || element.name || "";
+        field.options = options.filter(Boolean);
+        fields.push(field);
+        return;
+      }
+
+      // One checkbox of several: the option alone ("AI") says nothing.
+      if (members.length > 1) {
+        const question = questionFor(members, options);
+        if (question) field.label = `${question}: ${field.label}`;
+      }
     }
 
-    if (type === "radio") {
-      const group = document.querySelectorAll(
-        `input[type="radio"][name="${CSS.escape(element.name || "")}"]`
-      );
-      field.options = Array.from(group).map((radio) => labelFor(radio)).filter(Boolean);
+    if (tag === "select") {
+      field.options = Array.from(element.options)
+        .filter((option) => option.value.trim() && !option.disabled)
+        .map((option) => option.text.trim())
+        .filter((text) => text && !/^(select|choose|please|--)/i.test(text));
     }
 
     const maxLength = Number(element.getAttribute("maxlength"));
     if (Number.isFinite(maxLength) && maxLength > 0) field.maxLength = maxLength;
 
+    element.dataset.owField = id;
     fields.push(field);
   });
 
@@ -616,11 +702,10 @@ function extractFormSchema() {
  * Assigning `.value` directly is invisible to React/Vue, which track state in
  * their own store and only observe events. Going through the prototype's
  * native setter and then dispatching input+change makes the framework see a
- * genuine user edit.
+ * genuine user edit. Radios and checkboxes are clicked, which fires the real
+ * events and never touches their submitted value.
  */
 function applyFills(fills) {
-  const selector = "input, select, textarea, [contenteditable='true']";
-  const elements = Array.from(document.querySelectorAll(selector));
   const applied = [];
 
   const setNativeValue = (element, value) => {
@@ -634,19 +719,33 @@ function applyFills(fills) {
     else element.value = value;
   };
 
+  const isChecked = (element) => element.checked === true
+    || element.getAttribute("aria-checked") === "true";
+
   fills.forEach((fill) => {
-    const index = Number(String(fill.id).replace(/^f/, ""));
-    const element = elements[index];
+    const targets = Array.from(document.querySelectorAll(`[data-ow-field="${CSS.escape(String(fill.id))}"]`));
+    let element = targets[0];
     if (!element) return;
 
     const tag = element.tagName.toLowerCase();
     const type = tag === "input" ? (element.type || "text").toLowerCase() : tag;
 
-    if (element.isContentEditable) {
-      element.focus();
-      element.textContent = String(fill.value);
+    if (element.dataset.owOption !== undefined) {
+      // A radio group: check the option whose label matches.
+      const wanted = String(fill.value).trim().toLowerCase();
+      element = targets.find((target) => target.dataset.owOption.toLowerCase() === wanted);
+      if (!element) return;
+      if (!isChecked(element)) element.click();
     } else if (type === "checkbox") {
       if (element.checked !== Boolean(fill.value)) element.click();
+    } else if (element.isContentEditable) {
+      // Rich editors (ProseMirror, Draft, Quill) ignore textContent writes but
+      // handle a real text insertion.
+      element.focus();
+      document.getSelection().selectAllChildren(element);
+      if (!document.execCommand("insertText", false, String(fill.value))) {
+        element.textContent = String(fill.value);
+      }
     } else if (tag === "select") {
       const target = String(fill.value).trim().toLowerCase();
       const option = Array.from(element.options).find(
@@ -655,25 +754,26 @@ function applyFills(fills) {
       );
       if (!option) return;
       setNativeValue(element, option.value);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+      element.dispatchEvent(new Event("change", { bubbles: true }));
     } else {
       setNativeValue(element, String(fill.value));
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+      element.dispatchEvent(new Event("change", { bubbles: true }));
     }
 
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-    element.dispatchEvent(new Event("change", { bubbles: true }));
-
     // Low confidence gets a warmer outline so it is obvious what to re-read
-    // before submitting. Nothing is ever submitted by this extension.
+    // before submitting. Nothing is ever submitted by this extension. A hidden
+    // styled radio is outlined through its label.
+    const marked = element.labels?.[0] || element;
     const confident = (fill.confidence ?? 0) >= 0.7;
-    element.style.outline = `2px solid ${confident ? "#2e6b48" : "#c08a2e"}`;
-    element.style.outlineOffset = "1px";
-    if (fill.source) element.title = `From ${fill.source} (confidence ${fill.confidence})`;
+    marked.style.outline = `2px solid ${confident ? "#2e6b48" : "#c08a2e"}`;
+    marked.style.outlineOffset = "1px";
+    if (fill.source) marked.title = `From ${fill.source} (confidence ${fill.confidence})`;
 
-    applied.push(fill.id);
+    applied.push(element);
   });
 
-  const first = elements[Number(String(fills[0]?.id ?? "f0").replace(/^f/, ""))];
-  first?.scrollIntoView({ behavior: "smooth", block: "center" });
-
-  return applied;
+  applied[0]?.scrollIntoView({ behavior: "smooth", block: "center" });
+  return applied.length;
 }

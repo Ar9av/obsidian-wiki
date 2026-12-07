@@ -126,8 +126,9 @@ Open a form, switch to the **Fill form** tab, pick a vault and an engine, click
 content script          popup + native host        native host (python)
 ──────────────────      ───────────────────        ─────────────────────────────
 extract form schema  →  sendNativeMessage       →  1. obsidian-wiki context-pack --json
-(label, type,                                         deterministic, no LLM
- options, maxLength)                               2. claude -p / codex exec
+(label, type,                                         + a whole-vault contact scan
+ options, maxLength)                                  deterministic, no LLM
+                                                   2. claude -p / codex exec
                                                       subscription-billed
 apply values         ←  {fills:[…]}             ←  3. validated {id, value,
 + outline each field                                  confidence, source}
@@ -146,11 +147,24 @@ contributes its best pages in turn, and the top 14 are read in full. If your
 profile has a name (`obsidian-wiki memory profile set name "…"`), the entity
 page about you is always read too.
 
+When the form asks for an email, phone or profile link, the host also scans
+every page line by line for those values. An address usually sits one line
+deep in a page about something else, such as a mailbox ingest's `sources:` or a
+meeting note, where page ranking never reaches it. Each value goes to the model
+with the lines it appears on, and lines that name you rank first.
+
 Fact fields — names, contact details, links, dates, yes/no and eligibility
 questions — are filled only with a value a page states outright. Open-ended
 questions may get a first-person **draft** built from your pages, marked
 "draft, check it" and capped at 50% confidence; a draft is never used for a
 fact field or a choice from a list.
+
+The model runs with no tools, no MCP servers and none of your Claude Code
+settings or hooks, from a temporary directory. It only reads the prompt.
+
+Radio groups are filled as one question each, including Google Forms' ARIA
+radios. Forms inside iframes, Google Forms checkboxes and custom dropdowns are
+not read.
 
 Filled fields are outlined green (confidence ≥ 0.7) or red (below it, worth
 re-reading) and carry a tooltip naming their source page. The popup lists every
@@ -189,7 +203,10 @@ folder you picked with the folder picker.
 
 - Anything the retrieved pages do not support — omitted, never guessed.
 - Personal identity fields (name, email, phone, address, ID numbers) unless the
-  vault explicitly contains that exact value.
+  vault explicitly contains that exact value. An email, phone or link that does
+  not appear verbatim in the text the model was shown is dropped by the host.
+- Your own email or links when Fill does not know who you are. See
+  [Tell Fill who you are](#tell-fill-who-you-are).
 - Passwords and file inputs, which are never read into the schema at all.
 - Any value that fails validation against the real form — an option absent from
   the `<select>`, a field id the page never advertised — is dropped by the host
@@ -203,7 +220,22 @@ skipped outright.
 
 ## Getting good fills
 
-Two properties of retrieval decide almost all of the quality.
+### Tell Fill who you are
+
+"Your email" is only answerable once Fill knows whose email to pick, and a
+vault often holds several: yours, a cofounder's, your contacts'. Set your name
+once on this machine:
+
+```bash
+printf 'OBSIDIAN_OWNER_NAME="Your Name"\n' >> ~/.obsidian-wiki/config
+```
+
+This lives in the per-machine config rather than the vault, because a vault
+shared through git syncs its profile to everyone. A solo vault can use
+`obsidian-wiki memory profile set name "Your Name"` instead. Either way, Fill
+also reads your `entities/<you>.md` page when its title or file name matches.
+
+Two other properties of retrieval decide most of the remaining quality.
 
 **Put what matters at the top of the page.** When many pages compete for the
 token budget, `context-pack` compresses each one to roughly its opening block.
