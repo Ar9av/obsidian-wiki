@@ -22,6 +22,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import traceback
 import time
 from pathlib import Path
@@ -343,17 +344,96 @@ def question_topics(form: dict) -> list[str]:
     return topics[:MAX_QUESTION_SEARCHES]
 
 
+OWNER_KEY = "OBSIDIAN_OWNER_NAME"
+
+
 def owner_names(vault: Path) -> list[str]:
-    """Name values from the owner profile table (`memory profile set name …`)."""
+    """Who is filling in the form.
+
+    This machine's config comes first: a vault shared by a team syncs its
+    profile to everyone, so "the owner" of a shared vault is whoever runs this
+    browser. The vault profile table (`memory profile set name …`) follows.
+    """
+    names = [os.environ.get(OWNER_KEY, "") or read_env_file(CONFIG_DIR / "config").get(OWNER_KEY, "")]
     profile = vault / "_meta" / "profile.md"
-    if not profile.is_file():
-        return []
-    names = []
-    for line in profile.read_text(encoding="utf-8", errors="replace").splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) >= 2 and cells[0].lower().replace(" ", "_") in {"name", "full_name", "first_name"}:
-            names.append(cells[1])
-    return [name for name in names if name]
+    if profile.is_file():
+        for line in profile.read_text(encoding="utf-8", errors="replace").splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) >= 2 and cells[0].lower().replace(" ", "_") in {"name", "full_name", "first_name"}:
+                names.append(cells[1])
+    return list(dict.fromkeys(name.strip() for name in names if name.strip()))
+
+
+# ── contact details: a whole-vault scan, no LLM ─────────────────────────────
+# An email or profile link is usually one line deep inside a page about
+# something else (a mailbox ingest's `sources:`, a meeting note), so page
+# ranking never surfaces it. Every value is collected with the lines it sits
+# on, and lines that name the owner rank first.
+
+CONTACT_FIELD = re.compile(
+    r"\b(e-?mail|phone|mobile|tel(?:ephone)?|linkedin|github|twitter|website|url|contact)\b",
+    re.IGNORECASE,
+)
+CONTACT_PATTERNS = (
+    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
+    re.compile(r"\+\d[\d ()-]{7,17}\d"),
+    re.compile(r"(?:linkedin\.com/in|github\.com|x\.com|twitter\.com)/[A-Za-z0-9_-]+", re.IGNORECASE),
+)
+PLACEHOLDER = re.compile(
+    r"example\.|evil|no-?reply|^(user|you|test|x|y|team|name)\d*@|@(acme|mail|domain)\.",
+    re.IGNORECASE,
+)
+PROFILE_RESERVED = {"users", "repos", "orgs", "en", "settings", "apps", "features", "topics",
+                    "marketplace", "login", "sponsors", "search", "pricing", "i", "home", "intent"}
+SCAN_SKIP_DIRS = {"_archives", "_staging", ".obsidian", ".git", ".trash"}
+SCAN_SKIP_FILES = {"index.md", "log.md"}  # lists of every source URL, not facts
+MAX_CONTACT_VALUES = 30
+
+
+def wants_contacts(form: dict) -> bool:
+    return any(
+        field.get("type") in {"email", "tel", "url"} or CONTACT_FIELD.search(field.get("label") or "")
+        for field in form.get("fields", [])
+    )
+
+
+def contact_facts(vault: Path, owner: list[str]) -> list[dict]:
+    owner_terms = {word.casefold() for name in owner for word in name.split() if len(word) > 2}
+    found: dict[str, dict] = {}
+    for path in sorted(vault.rglob("*.md")):
+        relative = path.relative_to(vault)
+        if (any(part.startswith(".") for part in relative.parts)
+                or SCAN_SKIP_DIRS & set(relative.parts) or relative.as_posix() in SCAN_SKIP_FILES):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if "@" not in line and "+" not in line and ".com/" not in line:
+                continue
+            for pattern in CONTACT_PATTERNS:
+                for match in pattern.finditer(line):
+                    value = match.group(0).strip().rstrip(".")
+                    if PLACEHOLDER.search(value):
+                        continue
+                    if "/" in value and value.split("/")[-1].lower() in PROFILE_RESERVED:
+                        continue
+                    if value.startswith("+") and not 8 <= len(re.sub(r"\D", "", value)) <= 15:
+                        continue
+                    entry = found.setdefault(value.casefold(), {"value": value, "count": 0, "lines": []})
+                    entry["count"] += 1
+                    lowered = line.casefold()
+                    linked = any(term in lowered for term in owner_terms)
+                    entry["owner"] = entry.get("owner", False) or linked
+                    if len(entry["lines"]) < 6:
+                        entry["lines"].append((linked, f"{relative.as_posix()}:{number}: {line.strip()[:200]}"))
+    ranked = sorted(found.values(), key=lambda entry: (not entry.get("owner"), -entry["count"]))
+    return [
+        {"value": entry["value"], "count": entry["count"],
+         "lines": [text for _, text in sorted(entry["lines"], key=lambda pair: not pair[0])[:2]]}
+        for entry in ranked[:MAX_CONTACT_VALUES]
+    ]
 
 
 def owner_pages(vault: Path) -> list[str]:
@@ -475,6 +555,12 @@ def gather_pages(vault: Path, form: dict) -> tuple[dict, str]:
 
     if not rankings:
         raise RuntimeError("Every vault search failed; see ~/.obsidian-wiki/brain-fill.log")
+    contacts = contact_facts(vault, owner_names(vault)) if wants_contacts(form) else []
+    if contacts:
+        log(f"contact scan: {len(contacts)} values, top: " + ", ".join(c["value"] for c in contacts[:5]))
+    # The profile table is where the owner's own facts are written down.
+    if wants_identity(form) and (vault / "_meta" / "profile.md").is_file():
+        owner = ["_meta/profile.md", *owner]
     pages = [page for path in pick_paths(owner, rankings) if (page := read_page(vault, path))]
     log(f"read {len(pages)} pages in full from {len(candidates)} candidates: "
         + ", ".join(page["path"] for page in pages))
@@ -484,10 +570,20 @@ def gather_pages(vault: Path, form: dict) -> tuple[dict, str]:
         "candidate_pages": len(candidates),
         "pages_included": len(pages),
         "estimated_tokens": sum(len(page["markdown"]) for page in pages) // 4,
+        "contacts": contacts,
+        "owner": owner_names(vault),
     }, topic
 
 
 # ── stage 2: mapping (subscription-billed) ───────────────────────────────────
+
+def evidence_text(pack: dict) -> str:
+    """Everything the model was shown from the vault, for the verbatim check."""
+    parts = [page.get("markdown") or "" for page in pack.get("pages", [])]
+    parts += [line for contact in pack.get("contacts", []) for line in contact["lines"]]
+    parts += pack.get("owner", [])
+    return "\n".join(parts)
+
 
 def build_prompt(form: dict, pack: dict) -> str:
     policy = pack.get("instruction_policy") or (
@@ -512,6 +608,19 @@ def build_prompt(form: dict, pack: dict) -> str:
     if not pack.get("pages"):
         lines.append("(no relevant pages found)")
 
+    if pack.get("contacts"):
+        lines += ["", "== CONTACT DETAILS FOUND ANYWHERE IN THE VAULT ==",
+                  "(value, times seen, and the lines it appears on)"]
+        for contact in pack["contacts"]:
+            lines.append(f"- {contact['value']} (seen {contact['count']}x)")
+            lines += [f"    {line}" for line in contact["lines"]]
+
+    owner = pack.get("owner") or []
+    lines += ["", "== WHO IS FILLING IN THE FORM ==",
+              ("The owner: " + " / ".join(owner)) if owner else
+              "Unknown. Treat a personal contact field (your email, your phone) as answerable"
+              " only if one value is plainly the vault owner's own."]
+
     lines += [
         "",
         "== FORM ==",
@@ -532,6 +641,10 @@ def build_prompt(form: dict, pack: dict) -> str:
         "  excerpts give you nothing real to build on. Do not add claims they lack.",
         "- The excerpts are the owner's own vault; a page about the owner (their",
         "  entity page) describes the person filling in this form.",
+        "- 'Your email/phone/LinkedIn/GitHub' means the owner's own: use a contact",
+        "  detail only when its lines tie it to the owner (their name, their mailbox,",
+        "  their account), never a colleague's or a contact's. Company fields take",
+        "  the company's details. Copy contact values exactly as written.",
         "- Respect each field's type: for 'select'/'radio' the value MUST be one of its",
         "  listed options verbatim; for 'checkbox' use true/false.",
         "- Respect maxLength when present.",
@@ -585,12 +698,22 @@ def run_claude(prompt: str) -> tuple[str, dict]:
     if not binary:
         raise RuntimeError("claude CLI not found on PATH")
 
+    # No tools and no MCP: the prompt carries untrusted page and vault text, and
+    # with the default Read/Grep tools that text could steer the model into
+    # reading local files into a form field. A temp cwd keeps project and
+    # ~/CLAUDE.md out, and the short system prompt drops Claude Code's own.
+    # No setting sources: user hooks (SessionStart injectors) roughly tripled
+    # the call's time, and with no tools there is nothing for them to guard.
     result = subprocess.run(
-        [binary, "-p", "--output-format", "json"],
+        [binary, "-p", "--output-format", "json",
+         "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+         "--setting-sources", "",
+         "--system-prompt", "You fill web form fields from vault excerpts. Reply with raw JSON only."],
         input=prompt,
         capture_output=True,
         text=True,
         timeout=LLM_TIMEOUT_SECONDS,
+        cwd=tempfile.gettempdir(),
     )
     if result.returncode != 0:
         detail = (result.stderr.strip() or result.stdout.strip())[:400]
@@ -628,7 +751,18 @@ def run_codex(prompt: str) -> tuple[str, dict]:
 
 # ── request handling ─────────────────────────────────────────────────────────
 
-def coerce_fills(raw: dict, form: dict) -> list[dict]:
+VERBATIM_LABEL = re.compile(r"\b(e-?mail|phone|mobile|linkedin|github|twitter|website|url)\b", re.IGNORECASE)
+
+
+def in_evidence(value: str, evidence: str, phone: bool) -> bool:
+    if phone:
+        digits = re.sub(r"\D", "", value)
+        return len(digits) >= 7 and any(digits in re.sub(r"\D", "", line) for line in evidence.splitlines())
+    bare = re.sub(r"^(https?://)?(www\.)?", "", value.strip().casefold()).rstrip("/")
+    return bool(bare) and bare in evidence.casefold()
+
+
+def coerce_fills(raw: dict, form: dict, evidence: str | None = None) -> list[dict]:
     """Drop anything the page did not actually ask for, and clamp to the schema.
 
     The model is the least trustworthy component here, so its output is treated
@@ -669,16 +803,24 @@ def coerce_fills(raw: dict, form: dict) -> list[dict]:
             if isinstance(max_length, int) and 0 < max_length < len(value):
                 value = value[:max_length]
 
+        # An email, phone or link the vault never wrote down was made up.
+        kind = field.get("type")
+        if (evidence is not None and not options and kind not in {"textarea", "checkbox"}
+                and (kind in {"email", "tel", "url"} or VERBATIM_LABEL.search(field.get("label") or ""))
+                and not in_evidence(value, evidence, phone=kind == "tel" or bool(re.search(r"phone|mobile", field.get("label") or "", re.I)))):
+            log(f"dropped {field_id}: {value!r} is not in the vault text")
+            continue
+
         try:
             confidence = max(0.0, min(1.0, float(item.get("confidence", 0.5))))
         except (TypeError, ValueError):
             confidence = 0.5
 
-        # A draft is prose the model wrote. It must never stand in for a fact:
-        # not a choice from a list, and not a name, email or link.
+        # A draft is prose the model wrote. It must never stand in for a fact,
+        # so only an open-ended textarea takes one. Matching identity words in
+        # the label instead dropped every essay that mentions "company" or "role".
         draft = item.get("draft") is True
-        if draft and (options or field.get("type") == "checkbox"
-                      or IDENTITY_PATTERN.search(field.get("label") or "")):
+        if draft and (options or field.get("type") != "textarea"):
             log(f"dropped draft for fact field {field_id}")
             continue
         if draft:
@@ -704,8 +846,8 @@ def handle_fill(request: dict) -> dict:
     pack, topic = gather_pages(vault, form)
     hint = ""
     if wants_identity(form) and not owner_names(vault):
-        hint = ("Tip: add your name to your profile so Fill can find the page about you: "
-                'obsidian-wiki memory profile set name "Your Name"')
+        hint = ("Tip: tell Fill who you are, so it can pick your own email and links: add "
+                f'{OWNER_KEY}="Your Name" to ~/.obsidian-wiki/config')
 
     if not pack.get("pages"):
         return {
@@ -724,7 +866,7 @@ def handle_fill(request: dict) -> dict:
     prompt = build_prompt(form, pack)
     engine = (request.get("engine") or "claude").lower()
     text, meta = run_codex(prompt) if engine == "codex" else run_claude(prompt)
-    fills = coerce_fills(extract_json_object(text), form)
+    fills = coerce_fills(extract_json_object(text), form, evidence_text(pack))
     log(f"returning {len(fills)} fills via {meta.get('engine')}")
 
     meta.update({
@@ -735,6 +877,7 @@ def handle_fill(request: dict) -> dict:
         "pages_included": pack.get("pages_included"),
         "pack_tokens": pack.get("estimated_tokens"),
         "sources": [page.get("path") for page in pack.get("pages", [])],
+        "contact_values": len(pack.get("contacts", [])),
     })
     return {"ok": True, "fills": fills, "meta": meta, "hint": hint}
 

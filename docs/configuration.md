@@ -294,6 +294,8 @@ To find your configured `_raw` folder from a clone of this repo:
 awk -F= '/^OBSIDIAN_VAULT_PATH=/{print $2 "/_raw"; exit}' "$(git rev-parse --show-toplevel)/.env"
 ```
 
+Form filling reads `OBSIDIAN_OWNER_NAME` from `~/.obsidian-wiki/config` (or the environment) to know whose email and links are "yours". See [Browser Extension](browser-extension.md#tell-fill-who-you-are).
+
 ## Syncing your vault to GitHub
 
 Your vault is a directory of plain markdown files — push it to a private GitHub repo and you get version history, backup, and cross-device sync for free. `obsidian-wiki setup` and `setup.sh` both offer to configure this during install; they share one implementation (`obsidian_wiki/sync.py`), so pip and source installs get an identical flow.
