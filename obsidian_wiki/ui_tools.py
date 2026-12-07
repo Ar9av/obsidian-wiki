@@ -347,7 +347,8 @@ def _ask_cli(system: str, prompt: str, web: bool, model: str) -> tuple[str, floa
     cmd += ["--append-system-prompt", system]
     with tempfile.TemporaryDirectory(prefix="obsidian-wiki-ask-") as cwd:
         try:
-            done = subprocess.run(cmd, input=prompt, capture_output=True, text=True, cwd=cwd, timeout=600)
+            done = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", cwd=cwd, timeout=600)
         except subprocess.TimeoutExpired as exc:
             raise UiError(504, "claude took longer than 10 minutes") from exc
     try:
@@ -560,7 +561,8 @@ def start_job(vault: Path, task: str) -> dict[str, Any]:
 def _run_job(job: dict[str, Any], cmd: list[str], vault: Path) -> None:
     env = dict(os.environ, OBSIDIAN_VAULT_PATH=str(vault))
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True, cwd=vault, env=env, timeout=3600)
+        done = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", cwd=vault, env=env, timeout=3600)
         try:
             out = json.loads(done.stdout)
             result = {"output": str(out.get("result", "")), "cost_usd": out.get("total_cost_usd"),
