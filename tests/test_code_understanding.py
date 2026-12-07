@@ -375,4 +375,4 @@ def test_codegraph_output_is_read_as_utf8(tmp_path: Path) -> None:
     )
 
     symbols = {item["symbol"] for item in result["focus_map"]}
-    assert "Foo_Áé" in symbols or "caller_of_Foo_Áé" in symbols
+    assert "Foo_Áé" in symbols
