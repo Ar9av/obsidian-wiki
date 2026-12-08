@@ -195,6 +195,7 @@ signInForm.addEventListener("submit", async (event) => {
     const hub = await hubSignIn(codeField.value.trim());
     codeField.value = "";
     showAccount(hub, hub.vaults[0]?.id);
+    loadVaults((await chrome.storage.local.get("vault")).vault);
     setStatus("Signed in. Captures now go to your hosted wiki.", "success");
   } catch (error) {
     setStatus(error.message, "error");
@@ -206,7 +207,8 @@ signInForm.addEventListener("submit", async (event) => {
 signOutButton.addEventListener("click", async () => {
   await chrome.storage.local.remove(["hub", "dest"]);
   showAccount();
-  setStatus("Signed out. To revoke access too, remove the device on the wiki's Sync page.", "success");
+  loadVaults((await chrome.storage.local.get("vault")).vault);
+  setStatus("Signed out. To revoke access too, remove the device under Connect an agent on the wiki.", "success");
 });
 
 loadAccount();
@@ -324,13 +326,14 @@ async function loadVaults(preferred) {
     vaults = undefined;
   }
 
-  if (!vaults?.length) {
+  const { hub } = await chrome.storage.local.get("hub");
+  if (!vaults?.length && !hub?.vaults.length) {
     describeVault();
     return;
   }
 
   vaultSelect.replaceChildren();
-  vaults.forEach((entry) => {
+  (vaults || [{ name: "", label: "Default vault", path: "", exists: true }]).forEach((entry) => {
     const option = document.createElement("option");
     option.value = entry.name || "";
     option.textContent = entry.exists ? entry.label : `${entry.label} (missing)`;
@@ -338,16 +341,25 @@ async function loadVaults(preferred) {
     option.disabled = !entry.exists;
     vaultSelect.append(option);
   });
+  // Hosted vaults: the helper still writes the answers, from pages fetched here.
+  hub?.vaults.forEach((vault) => {
+    const option = new Option(`${vault.name} (hosted)`, `hub:${vault.id}`);
+    option.dataset.name = vault.name;
+    option.dataset.path = `Hosted at ${new URL(HUB).host}`;
+    vaultSelect.append(option);
+  });
 
   // A remembered vault that has since been deleted must not silently redirect
   // the answer to whatever vault happens to be first in the list.
-  const match = Array.from(vaultSelect.options).find(
-    (option) => option.value === (preferred || "") && !option.disabled,
-  );
-  vaultSelect.value = match ? match.value : "";
+  const options = Array.from(vaultSelect.options);
+  const match = options.find((option) => option.value === (preferred || "") && !option.disabled);
+  // No helper, or no local vault configured: only a hosted vault can answer.
+  const local = vaults?.some((entry) => entry.exists);
+  const hosted = options.find((option) => option.value.startsWith("hub:"));
+  vaultSelect.value = match && (match.value || local || !hosted) ? match.value : (!local && hosted ? hosted.value : "");
   if (preferred && !match) {
-    setStatus(`Vault "${preferred}" is gone — using the default.`, "error");
-    chrome.storage?.local.set({ vault: "" });
+    setStatus(`That vault is gone — using ${vaultSelect.selectedOptions[0]?.textContent || "the default"}.`, "error");
+    chrome.storage?.local.set({ vault: vaultSelect.value });
   }
   describeVault();
 }
@@ -379,14 +391,13 @@ fillButton.addEventListener("click", async () => {
       throw new Error("No fillable fields found on this page.");
     }
 
-    const vaultLabel = vaultSelect.value ? `the ${vaultSelect.value} vault` : "your vault";
+    const hubVault = vaultSelect.value.startsWith("hub:") ? vaultSelect.value.slice(4) : "";
+    const vaultName = hubVault ? vaultSelect.selectedOptions[0].dataset.name : vaultSelect.value;
+    const vaultLabel = vaultName ? `the ${vaultName} vault` : "your vault";
     setStatus(`Found ${form.fields.length} fields. Asking ${vaultLabel}…`);
-    const response = await chrome.runtime.sendNativeMessage(HOST_NAME, {
-      type: "fill",
-      engine: engineSelect.value,
-      vault: vaultSelect.value,
-      form,
-    });
+    const request = { type: "fill", engine: engineSelect.value, vault: vaultName, form };
+    if (hubVault) Object.assign(request, await hostedPages(form, hubVault));
+    const response = await chrome.runtime.sendNativeMessage(HOST_NAME, request);
 
     if (!response?.ok) {
       throw new Error(response?.error || "The native host returned no answer.");
@@ -425,6 +436,30 @@ fillButton.addEventListener("click", async () => {
   }
 });
 
+/**
+ * Search a hosted vault the way the helper searches a local one: the helper
+ * names the searches, the hub's recall runs them, and the helper gets the pages.
+ */
+async function hostedPages(form, vault) {
+  const { hub } = await chrome.storage.local.get("hub");
+  if (!hub) throw new Error("Signed out of Obsidian Wiki. Sign in again to answer from a hosted vault.");
+  const plan = await chrome.runtime.sendNativeMessage(HOST_NAME, { type: "searches", form });
+  // An older helper ignores the pages and answers from the local vault instead.
+  if (!plan?.ok) throw new Error("This helper is too old for hosted vaults. Re-run host/install.sh, then ⌘Q and reopen Chrome.");
+  const ask = (path) => hubRequest(path, { token: hub.token, vault });
+  // Search skips _meta/, so the profile (who is filling in the form) is read by path.
+  const [profile, ...results] = await Promise.all([
+    ask("/api/sync/note?path=_meta/profile.md").catch(() => null),
+    ...plan.searches.map((query) => ask(`/api/sync/recall?q=${encodeURIComponent(query)}`)),
+  ]);
+  const pages = profile?.content ? { "_meta/profile.md": profile.content } : {};
+  const rankings = results.map((hits) => hits.map((hit) => {
+    pages[hit.path] = hit.content;
+    return hit.path;
+  }));
+  return { rankings, pages };
+}
+
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error("No active tab found.");
@@ -442,7 +477,7 @@ function describeFillError(error) {
   // does not make that obvious: "not found" means the host was never
   // registered, while "exited" means it launched and then died.
   const message = error.message || String(error);
-  if (/not found|forbidden/i.test(message)) {
+  if (/host not found|host is forbidden/i.test(message)) {
     return `${message}\n\nRun host/install.sh, then fully quit and reopen Chrome.`;
   }
   if (/exited|disconnected|native/i.test(message)) {

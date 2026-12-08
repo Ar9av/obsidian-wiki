@@ -112,8 +112,10 @@ opens, then reopen the popup and paste the code (it lasts 3 minutes). Pick the
 destination under **Save to**; the context menu uses the same choice.
 
 The token is stored in this browser profile and can read and write the vaults you
-ticked, like the sync script's. **Sign out** forgets it; revoke the device on the
-wiki's Sync page to cut its access. Fill form still answers from local vaults.
+ticked, like the sync script's. **Sign out** forgets it; to cut its access, remove
+the device under **Connect an agent** on the wiki. Signed in, the vaults you
+ticked also appear in Fill's vault picker, marked *(hosted)*. See
+[Answering from a hosted vault](#answering-from-a-hosted-vault).
 
 ---
 
@@ -158,6 +160,27 @@ questions — are filled only with a value a page states outright. Open-ended
 questions may get a first-person **draft** built from your pages, marked
 "draft, check it" and capped at 50% confidence; a draft is never used for a
 fact field or a choice from a list.
+
+### Answering from a hosted vault
+
+Pick a vault marked *(hosted)* to fill from a wiki that lives only on
+[obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev), with no local
+vault at all. You still need the [local helper](#install), which writes the
+answers with your Claude Code or Codex CLI; only retrieval changes. The helper
+names the same searches, the popup runs each one on the wiki
+(`GET /api/sync/recall?q=…` with the sign-in token), and the helper gets the
+pages back in place of reading a folder.
+
+Two things differ from a local vault:
+
+- The contact scan sees only the pages those searches returned, not every
+  page, so an email buried in an unrelated note can be missed.
+- There is no `entities/<you>.md` lookup. To tell Fill who you are, add a
+  `| name | Your Name |` row to `_meta/profile.md` in that vault, or set
+  `OBSIDIAN_OWNER_NAME` as below. That profile page is always read.
+
+A helper older than the extension refuses hosted vaults instead of quietly
+answering from the local one. Re-run `host/install.sh` if Fill says so.
 
 The model runs with no tools, no MCP servers and none of your Claude Code
 settings or hooks, from a temporary directory. It only reads the prompt.
@@ -279,8 +302,9 @@ instruction. The host then re-validates every returned fill against the form
 schema, so an injection that convinces the model to emit a value still cannot
 write to a field the page never offered.
 
-Apart from captures you send to the hosted wiki after signing in, nothing leaves
-your machine except the model call itself, which goes through the
+Apart from captures you send to the hosted wiki after signing in, and the
+search terms a hosted-vault fill sends there (built from the form's labels),
+nothing leaves your machine except the model call itself, which goes through the
 same CLI — and the same account — you already use in the terminal.
 
 ---

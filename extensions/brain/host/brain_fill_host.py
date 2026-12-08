@@ -354,13 +354,16 @@ def owner_names(vault: Path) -> list[str]:
     profile to everyone, so "the owner" of a shared vault is whoever runs this
     browser. The vault profile table (`memory profile set name …`) follows.
     """
-    names = [os.environ.get(OWNER_KEY, "") or read_env_file(CONFIG_DIR / "config").get(OWNER_KEY, "")]
     profile = vault / "_meta" / "profile.md"
-    if profile.is_file():
-        for line in profile.read_text(encoding="utf-8", errors="replace").splitlines():
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            if len(cells) >= 2 and cells[0].lower().replace(" ", "_") in {"name", "full_name", "first_name"}:
-                names.append(cells[1])
+    return profile_names(profile.read_text(encoding="utf-8", errors="replace") if profile.is_file() else "")
+
+
+def profile_names(profile: str) -> list[str]:
+    names = [os.environ.get(OWNER_KEY, "") or read_env_file(CONFIG_DIR / "config").get(OWNER_KEY, "")]
+    for line in profile.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) >= 2 and cells[0].lower().replace(" ", "_") in {"name", "full_name", "first_name"}:
+            names.append(cells[1])
     return list(dict.fromkeys(name.strip() for name in names if name.strip()))
 
 
@@ -397,18 +400,23 @@ def wants_contacts(form: dict) -> bool:
     )
 
 
-def contact_facts(vault: Path, owner: list[str]) -> list[dict]:
-    owner_terms = {word.casefold() for name in owner for word in name.split() if len(word) > 2}
-    found: dict[str, dict] = {}
+def vault_files(vault: Path):
+    """(relative path, text) for every page the contact scan reads."""
     for path in sorted(vault.rglob("*.md")):
         relative = path.relative_to(vault)
         if (any(part.startswith(".") for part in relative.parts)
                 or SCAN_SKIP_DIRS & set(relative.parts) or relative.as_posix() in SCAN_SKIP_FILES):
             continue
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            yield relative.as_posix(), path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+
+
+def contact_facts(files, owner: list[str]) -> list[dict]:
+    owner_terms = {word.casefold() for name in owner for word in name.split() if len(word) > 2}
+    found: dict[str, dict] = {}
+    for relative, text in files:
         for number, line in enumerate(text.splitlines(), 1):
             if "@" not in line and "+" not in line and ".com/" not in line:
                 continue
@@ -427,7 +435,7 @@ def contact_facts(vault: Path, owner: list[str]) -> list[dict]:
                     linked = any(term in lowered for term in owner_terms)
                     entry["owner"] = entry.get("owner", False) or linked
                     if len(entry["lines"]) < 6:
-                        entry["lines"].append((linked, f"{relative.as_posix()}:{number}: {line.strip()[:200]}"))
+                        entry["lines"].append((linked, f"{relative}:{number}: {line.strip()[:200]}"))
     ranked = sorted(found.values(), key=lambda entry: (not entry.get("owner"), -entry["count"]))
     return [
         {"value": entry["value"], "count": entry["count"],
@@ -555,7 +563,7 @@ def gather_pages(vault: Path, form: dict) -> tuple[dict, str]:
 
     if not rankings:
         raise RuntimeError("Every vault search failed; see ~/.obsidian-wiki/brain-fill.log")
-    contacts = contact_facts(vault, owner_names(vault)) if wants_contacts(form) else []
+    contacts = contact_facts(vault_files(vault), owner_names(vault)) if wants_contacts(form) else []
     if contacts:
         log(f"contact scan: {len(contacts)} values, top: " + ", ".join(c["value"] for c in contacts[:5]))
     # The profile table is where the owner's own facts are written down.
@@ -573,6 +581,33 @@ def gather_pages(vault: Path, form: dict) -> tuple[dict, str]:
         "contacts": contacts,
         "owner": owner_names(vault),
     }, topic
+
+
+def supplied_pages(form: dict, request: dict) -> dict:
+    """The same pack, from pages the extension fetched from a hosted vault.
+
+    `rankings` holds one list of paths per search from `form_searches`, in that
+    order; `pages` maps each path to its Markdown. The contact scan only sees
+    these pages, not the whole vault, and there is no entity scan for the
+    owner's own page: the profile table stands in for both.
+    """
+    pages = {path: str(text) for path, text in (request.get("pages") or {}).items() if isinstance(path, str)}
+    rankings = [[path for path in ranking if path in pages] for ranking in request.get("rankings") or []]
+    owner = profile_names(pages.get("_meta/profile.md", ""))
+    profile = ["_meta/profile.md"] if wants_identity(form) and "_meta/profile.md" in pages else []
+    picked = pick_paths(profile, rankings)
+    read = [{"path": path, "markdown": pages[path][:PAGE_CHAR_LIMIT]} for path in picked]
+    contacts = contact_facts(pages.items(), owner) if wants_contacts(form) else []
+    log(f"read {len(read)} supplied pages: " + ", ".join(page["path"] for page in read))
+    return {
+        "instruction_policy": None,
+        "pages": read,
+        "candidate_pages": len({path for ranking in rankings for path in ranking}),
+        "pages_included": len(read),
+        "estimated_tokens": sum(len(page["markdown"]) for page in read) // 4,
+        "contacts": contacts,
+        "owner": owner,
+    }
 
 
 # ── stage 2: mapping (subscription-billed) ───────────────────────────────────
@@ -842,12 +877,18 @@ def handle_fill(request: dict) -> dict:
         return {"ok": False, "error": "No fillable fields were found on this page."}
 
     vault_name = (request.get("vault") or "").strip()
-    vault = resolve_vault(vault_name or None)
-    pack, topic = gather_pages(vault, form)
+    if "rankings" in request:
+        # A hosted vault: never resolve a local one, which a hub-only user does not have.
+        vault, topic = f"hosted:{vault_name}", " | ".join(form_searches(form))
+        pack = supplied_pages(form, request)
+    else:
+        vault = resolve_vault(vault_name or None)
+        pack, topic = gather_pages(vault, form)
     hint = ""
-    if wants_identity(form) and not owner_names(vault):
+    if wants_identity(form) and not pack.get("owner"):
         hint = ("Tip: tell Fill who you are, so it can pick your own email and links: add "
-                f'{OWNER_KEY}="Your Name" to ~/.obsidian-wiki/config')
+                + ("a | name | Your Name | row to _meta/profile.md in that vault" if "rankings" in request
+                   else f'{OWNER_KEY}="Your Name" to ~/.obsidian-wiki/config'))
 
     if not pack.get("pages"):
         return {
@@ -897,6 +938,9 @@ def main() -> None:
                 response = {"ok": True, "pong": True}
             elif request.get("type") == "vaults":
                 response = {"ok": True, "vaults": list_vaults()}
+            elif request.get("type") == "searches":
+                # A hosted vault is searched by the extension, with the same searches as a local one.
+                response = {"ok": True, "searches": form_searches(request.get("form") or {})}
             elif request.get("type") == "fill":
                 response = handle_fill(request)
             else:

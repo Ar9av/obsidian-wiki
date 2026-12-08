@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Obsidian Wiki",
   "description": "Capture pages into your Obsidian Wiki, and fill web forms from it using your existing Claude Code / Codex subscription.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "action": {
     "default_title": "Obsidian Wiki",
     "default_popup": "popup.html",

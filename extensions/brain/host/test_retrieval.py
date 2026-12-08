@@ -10,6 +10,10 @@ import brain_fill_host as host
 
 
 def test_all() -> None:
+    # Only the test vaults' owner names, never this machine's ~/.obsidian-wiki/config.
+    host.CONFIG_DIR = Path(tempfile.mkdtemp())
+    host.os.environ.pop(host.OWNER_KEY, None)
+
     # Round-robin: each search's best page lands before any search's second-best.
     assert host.pick_paths(["me.md"], [["a", "b", "c"], ["d", "a"], ["e"]], limit=5) == ["me.md", "a", "d", "e", "b"]
 
@@ -63,7 +67,7 @@ def test_all() -> None:
         os.environ[host.OWNER_KEY] = "Ada Lovelace"
         try:
             assert host.owner_names(vault) == ["Ada Lovelace"]
-            facts = host.contact_facts(vault, host.owner_names(vault))
+            facts = host.contact_facts(host.vault_files(vault), host.owner_names(vault))
         finally:
             del os.environ[host.OWNER_KEY]
         values = [fact["value"] for fact in facts]
@@ -88,6 +92,23 @@ def test_all() -> None:
         {"id": "f3", "value": "Analytical Engines"},
     ]}, contact_form, evidence)
     assert [f["id"] for f in kept] == ["f1", "f2", "f3"], kept
+
+
+    # A hosted vault: the extension supplies the pages, and no local vault is read.
+    def no_local_vault(name=None):
+        raise AssertionError("a hosted fill must not resolve a local vault")
+
+    prompts = []
+    host.resolve_vault = no_local_vault
+    host.run_claude = lambda prompt: (prompts.append(prompt) or '{"fills":[{"id":"f0","value":"ada@engine.dev",'
+                                      '"confidence":0.9,"source":"_meta/profile.md"}]}', {"engine": "claude"})
+    response = host.handle_fill({"type": "fill", "vault": "Work", "form": contact_form, "rankings": [["a.md", "gone.md"], ["b.md"]],
+                                 "pages": {"a.md": "Plan", "b.md": "Ada's notes",
+                                           "_meta/profile.md": "| name | Ada Lovelace | 0.9 |\n| email | ada@engine.dev | 0.9 |"}})
+    assert response["ok"] and [f["value"] for f in response["fills"]] == ["ada@engine.dev"], response
+    assert response["meta"]["sources"] == ["_meta/profile.md", "a.md", "b.md"], response["meta"]
+    assert "Ada Lovelace" in prompts[0] and "ada@engine.dev (seen" in prompts[0], prompts[0]
+    assert not response["hint"], response["hint"]
 
 
 if __name__ == "__main__":
