@@ -87,6 +87,25 @@ Body.
     assert ">-" not in rendered
 
 
+def test_load_pages_decodes_quoted_scalars(tmp_path: Path) -> None:
+    # The Chrome extension writes `title: "…"` with JSON escapes; they were kept literally.
+    vault = tmp_path / "vault"
+    write_note(vault, "notes/capture.md", r"""---
+title: "ZZ test: \"Harbor Seven\" lease & café notes"
+summary: 'It''s a lease'
+aliases: ["Harbor \"7\"", 'Seven''s']
+tags:
+  - "web-capture"
+---
+Body.
+""")
+    page = load_pages(vault)[0]
+    assert page.title == 'ZZ test: "Harbor Seven" lease & café notes'
+    assert page.summary == "It's a lease"
+    assert page.aliases == ('Harbor "7"', "Seven's")
+    assert page.tags == ("web-capture",)
+
+
 def test_load_pages_skips_control_and_staging_paths(tmp_path: Path) -> None:
     vault = tmp_path / "vault"
     for relative, text in (("AGENTS.md", "# Instructions\n"), ("hot.md", "# Hot\n"), ("_raw/draft.md", "# Draft\n"), ("_staging/review.md", "# Review\n"), ("_archives/old.md", "# Old\n"), ("AI/kept.md", "# Kept\n\nUseful knowledge.\n")):

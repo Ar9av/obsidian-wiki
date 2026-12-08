@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import math
 import re
 from dataclasses import dataclass
@@ -109,6 +110,24 @@ def _without_yaml_comment(value: str) -> str:
     return value.rstrip()
 
 
+def _unquote(value: str) -> str:
+    """A YAML scalar as text: double quotes decode their escapes, single quotes turn '' into '.
+
+    Writers that quote with JSON (the Chrome extension, most YAML libraries) would
+    otherwise leave backslashes in titles that recall shows to agents.
+    """
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        try:
+            decoded = json.loads(value)
+        except ValueError:  # a YAML-only escape such as \x41: keep the old behaviour
+            decoded = None
+        if isinstance(decoded, str):
+            return decoded
+    elif len(value) >= 2 and value[0] == value[-1] == "'":
+        return value[1:-1].replace("''", "'")
+    return value.strip("'\"")
+
+
 def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
     values: dict[str, Any] = {}
     lines = frontmatter.splitlines()
@@ -121,7 +140,7 @@ def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
         key, raw = line.split(":", 1)
         key, value = key.strip(), _without_yaml_comment(raw.strip())
         if value.startswith("[") and value.endswith("]"):
-            values[key] = tuple(item.strip().strip("'\"") for item in value[1:-1].split(",") if item.strip())
+            values[key] = tuple(_unquote(item.strip()) for item in value[1:-1].split(",") if item.strip())
         elif BLOCK_SCALAR_RE.match(value):
             # `title: >-` / `summary: >-` is the page template's own form; the
             # value is on the indented lines below. `>` folds them, `|` keeps them.
@@ -140,7 +159,7 @@ def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
             while cursor < len(lines) and lines[cursor].startswith((" ", "\t")):
                 child = lines[cursor].strip()
                 if child.startswith("- "):
-                    item = _without_yaml_comment(child[2:].strip()).strip("'\"")
+                    item = _unquote(_without_yaml_comment(child[2:].strip()))
                     if item:
                         children.append(item)
                 cursor += 1
@@ -150,7 +169,7 @@ def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
                 continue
             values[key] = ""
         else:
-            values[key] = value.strip("'\"")
+            values[key] = _unquote(value)
         index += 1
     return values
 
