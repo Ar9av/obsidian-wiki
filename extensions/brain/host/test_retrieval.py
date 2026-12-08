@@ -4,6 +4,7 @@ Run: python3 extensions/brain/host/test_retrieval.py
 """
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import brain_fill_host as host
 
@@ -12,8 +13,12 @@ def test_all() -> None:
     # Round-robin: each search's best page lands before any search's second-best.
     assert host.pick_paths(["me.md"], [["a", "b", "c"], ["d", "a"], ["e"]], limit=5) == ["me.md", "a", "d", "e", "b"]
 
-    with tempfile.TemporaryDirectory() as tmp:
+    # The owner's name comes from this machine's config first; the check must not see the real one.
+    # Patched, not assigned: test_host.py shares this module in the same pytest run.
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(host.os.environ), \
+            mock.patch.object(host, "CONFIG_DIR", Path(tmp) / "no-config"):
         vault = Path(tmp)
+        host.os.environ.pop(host.OWNER_KEY, None)
         (vault / "_meta").mkdir()
         (vault / "_meta" / "profile.md").write_text(
             "| Fact | Value | Confidence |\n|---|---|---|\n| name | Ada Lovelace | 0.9 |\n")
