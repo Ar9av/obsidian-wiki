@@ -69,6 +69,18 @@ For gotchas and API quirks (no traditional bug/fix arc):
 **Confirmed by:** <how it was validated>
 ```
 
+For research findings (a source, chat or document the user asked to have read or summarized), set `category: references` and use:
+
+```markdown
+## <Topic>
+
+**Source:** <who / where / when — e.g. "Anish, WhatsApp, 2026-12-07"; a URL if there is one>
+
+**Key points:** <bulleted facts, figures, ideas and decisions, each restated in your own words>
+
+**Open questions:** <what is still unresolved or waiting on someone>
+```
+
 Omit sections that have nothing to say. Add a `**Notes:**` block at the end for caveats,
 related edge cases, or follow-up questions.
 

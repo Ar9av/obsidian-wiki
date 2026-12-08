@@ -29,10 +29,12 @@ Trigger when invoked as `/wiki-capture --quick`, by "quick capture" / "capture t
 
 2. **Gate — KEEP or SKIP?** Before extracting, judge whether this session has capture value. This keeps the skill safe to call automatically without spamming `_raw/`.
    - **SKIP** (exit with "Nothing worth capturing in this session.") if ALL are true: the conversation is purely conversational (planning/Q&A/explanation) with no implementation; no errors, debugging, or problem-solving visible; nothing surprising or undocumented; every finding is already obvious from the docs.
-   - **KEEP** (proceed) if ANY are true: a fix or workaround was found through investigation; non-obvious library/API/framework behavior was confirmed (edge case, undocumented constraint, time-costing gotcha); a debugging session reached a concrete conclusion; a reusable pattern emerged.
+   - **KEEP** (proceed) if ANY are true: a fix or workaround was found through investigation; non-obvious library/API/framework behavior was confirmed (edge case, undocumented constraint, time-costing gotcha); a debugging session reached a concrete conclusion; a reusable pattern emerged; **the session gathered or summarized information the user asked for** (research, reading a document, chat, inbox or feed) and the result holds facts, ideas, decisions or open questions they will want later. In that case the gathered information *is* the finding; how the agent got it is not.
    - When invoked **via the Stop hook, err toward SKIP** — only KEEP on clear evidence. When invoked **manually, err toward KEEP** — the user called it for a reason.
 
-3. **Scan for reusable findings** — non-obvious bugs and root causes, framework/library gotchas, surprising API behavior, investigated workarounds, environment/toolchain quirks, patterns from debugging. Skip PM updates, config already in CLAUDE.md, inconclusive back-and-forth, anything obvious from the docs, and pleasantries. If nothing material emerged, say so and stop.
+3. **Scan for reusable findings** — non-obvious bugs and root causes, framework/library gotchas, surprising API behavior, investigated workarounds, environment/toolchain quirks, patterns from debugging. For research or summary sessions, capture the substance of what the user asked for: key facts and figures with their source, ideas and decisions with their reasons, and who said what when it matters. Skip routine status chatter, config already in CLAUDE.md, inconclusive back-and-forth, anything obvious from the docs, and pleasantries. Do not let a tooling detail from *how* the work was done (an app quirk, a scroll workaround) stand in for the content the user wanted; capture it only alongside that content, or alone if nothing else emerged. If nothing material emerged, say so and stop.
+
+   Third-party content: restate it in your own words with its source (who, where, when). Never copy raw messages wholesale, and never stage contact details, credentials or other personal data the findings don't need.
 
 4. **Cluster by topic** — one `_raw/` file per topic cluster, not per finding. Name each as a kebab-case slug (e.g. `swift-actor-reentrancy`, `nextjs-hydration-mismatch`).
 
@@ -40,7 +42,9 @@ Trigger when invoked as `/wiki-capture --quick`, by "quick capture" / "capture t
 
 6. **Write raw files** — for each cluster, write `$OBSIDIAN_RAW_DIR/<ISO-date>-<slug>.md`. Read `references/RAW-FORMAT.md` for the full frontmatter spec, finding-block body structure, and provenance/confidence calibration. Per-cluster fields that vary: `title`, `tags` (2–4 from taxonomy), `summary` (≤200 chars), `project` (inferred or `null`), `base_confidence` (0.6 discussed → 0.75 fix applied → 0.9 test confirmed), `provenance.extracted`/`provenance.inferred` (sum to 1.0), `lifecycle_changed` (today), `sources` (`"<project> session (<YYYY-MM-DD>)"`).
 
-7. **Confirm** — list staged files and tell the user to run `/wiki-ingest` to promote them:
+7. **Record open threads** — for things left waiting on the user (a reply owed, a decision pending, a follow-up promised), run `obsidian-wiki memory todo add '<thread>' --origin '<raw file>'` (Step 5b). Do not put them only in the raw file.
+
+8. **Confirm** — list staged files and tell the user to run `/wiki-ingest` to promote them:
    ```
    Staged to _raw/:
      _raw/2026-05-27-swift-actor-reentrancy.md   — "Actor reentrancy causes deadlock in async forEach"
