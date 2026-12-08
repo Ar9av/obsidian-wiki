@@ -494,3 +494,16 @@ def test_rare_words_outrank_common_ones_and_question_filler_is_ignored(tmp_path:
     write_note(vault, "metrics.md", "# Metrics\n\nAgent traction: 4.5k monthly users and 149 trials.\n")
     ranked = rank_pages(load_pages(vault), "How much traction does your agent have?")
     assert ranked[0][0].path == "metrics.md", [page.path for page, _ in ranked]
+
+
+def test_short_terms_match_at_word_starts_not_inside_other_words(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    # "rent" sits inside current/different/parent; substring matching makes it look common and
+    # gives these notes title hits, so the lease note that answers the question sinks.
+    write_note(vault, "current-priorities.md", "# Current priorities\n\nIncrease hiring this year; current plan stands.\n")
+    write_note(vault, "parent-company.md", "# Parent company\n\nThe parent reports revenue each year.\n")
+    write_note(vault, "different-approaches.md", "# Different approaches\n\nA different team may increase scope next year.\n")
+    write_note(vault, "torrent-notes.md", "# Torrent notes\n\nCurrent seeding ratio is different every year.\n")
+    write_note(vault, "office-lease.md", "# Office lease\n\nMonthly rent is 18,400 USD, rising 3 percent each year.\n")
+    ranked = rank_pages(load_pages(vault), "rent increase each year")
+    assert ranked[0][0].path == "office-lease.md", [page.path for page, _ in ranked]
