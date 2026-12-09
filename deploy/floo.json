@@ -1,0 +1,17 @@
+{
+    "env": {
+        "WIKI_PORT": "8080",
+        "WIKI_TRUSTED_PROXIES": "*"
+    },
+    "healthcheckPath": "/health",
+    "image": "ghcr.io/ar9av/obsidian-wiki:latest",
+    "name": "obsidian-wiki",
+    "port": 8080,
+    "secrets": [
+        "WIKI_API_KEY"
+    ],
+    "volume": {
+        "mountPath": "/vault",
+        "sizeGB": 1
+    }
+}

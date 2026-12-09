@@ -191,6 +191,28 @@ Create a service from this repo, then point **Settings → Config-as-code** at
 refuses to deploy until a volume is mounted at `/vault`. Add the volume and `WIKI_API_KEY`
 (plus `WIKI_TRUSTED_PROXIES=*`), then generate a domain under **Networking**.
 
+### Floo
+
+Floo runs production web apps for agents: hosting, Postgres, auth, scheduled jobs and storage,
+managed through its MCP server and API. Floo offers a 7-day free trial.
+
+[`deploy/floo.json`](../deploy/floo.json) describes this service for Floo in the same terms as
+the Railway and Fly templates: the released image, port `8080`, a `/health` check, persistent
+storage mounted at `/vault`, and `WIKI_TRUSTED_PROXIES=*` (only Floo's proxy reaches the
+container, so its `X-Forwarded-For` names the client). Hand that file to an agent connected to
+Floo's MCP server (`https://api.getfloo.com/mcp`, with your Floo API key as a bearer token in
+the `FLOO_KEY` environment variable) and ask it to create and deploy the app:
+
+1. Generate a vault key: `WIKI_API_KEY=$(openssl rand -hex 24)`.
+2. Create the app from `ghcr.io/ar9av/obsidian-wiki:latest` with the storage, port and health
+   check from [`deploy/floo.json`](../deploy/floo.json), and set `WIKI_API_KEY` as a secret
+   (never as a plain value in the config file).
+3. Deploy, then open `https://<your-app>/health`. The MCP endpoint is
+   `https://<your-app>/mcp/`.
+4. If you turn on OAuth, set `WIKI_PUBLIC_URL` to that same `https://` address and redeploy.
+
+Keep one instance running, because it owns the volume and runs git sync, as on Fly.io.
+
 ## MCP Registry
 
 The server is listed in the official [MCP Registry](https://registry.modelcontextprotocol.io) as
