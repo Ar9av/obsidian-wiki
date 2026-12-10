@@ -160,6 +160,17 @@ def test_names_that_were_already_ascii_do_not_change(memory: Memory, title: str,
     assert memory.add("Body.", title=title)["path"] == f"references/{stem}.md"
 
 
+@pytest.mark.parametrize("title, stem", [
+    ("葛\U000e0100城", "葛城"),        # ideographic variation sequence
+    ("ᠠ\u180bᠨ\u180f", "ᠠᠨ"),        # Mongolian free variation selectors
+    ("漢\ufe00字", "漢字"),
+])
+def test_variation_selectors_are_left_out_of_the_name(memory: Memory, title: str, stem: str) -> None:
+    """They are invisible and only choose a glyph, so both spellings are one page."""
+    assert memory.add("Body.", title=title)["path"] == f"references/{stem}.md"
+    assert memory.add("Body.", title=stem)["path"] == f"references/{stem}.md"
+
+
 def test_composed_and_decomposed_titles_are_one_page(memory: Memory) -> None:
     """macOS hands out file names, and so titles, in decomposed form (NFD)."""
     title = "로그인 Café"

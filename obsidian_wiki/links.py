@@ -16,6 +16,7 @@ import posixpath
 import re
 from collections import defaultdict
 from typing import Iterable, Optional
+from unicodedata import normalize
 
 #: Obsidian does not treat a `[[link]]` inside inline code or a fenced block as
 #: a link, so neither does anything that walks the link graph.
@@ -109,7 +110,17 @@ class PageIndex:
         )
 
     def _candidates(self, target: str, source: Optional[str]) -> list:
-        """Keys a link could mean, in resolution order: one key when the link
+        """Keys a link could mean: as written, else in composed (NFC) or decomposed
+        (NFD) form, since `é` can be spelled either way in a link and in a file name.
+        Ids keep the file's spelling: `decisions` searches page text for them."""
+        for form in dict.fromkeys((target, normalize("NFC", target), normalize("NFD", target))):
+            found = self._lookup(form, source)
+            if found:
+                return found
+        return []
+
+    def _lookup(self, target: str, source: Optional[str]) -> list:
+        """Keys for one spelling, in resolution order: one key when the link
         is exact, several when it is a suffix or bare name shared by pages."""
         raw = target.strip().rstrip("\\")
         source_key = _key(source) if source else ""

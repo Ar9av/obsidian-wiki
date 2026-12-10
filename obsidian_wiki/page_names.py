@@ -8,6 +8,7 @@ for that title and two such titles do not end up in one file.
 from __future__ import annotations
 
 import hashlib
+import re
 import unicodedata
 from pathlib import Path
 
@@ -18,11 +19,15 @@ from obsidian_wiki.vault import split_frontmatter
 # 180 leaves room for `.md` and the temp-file and conflict-copy affixes.
 MAX_STEM_BYTES = 180
 
+# Invisible marks that pick a glyph for the Mongolian, Han or other letter before
+# them. The word is the same without them, so they are dropped, not turned into `-`.
+_GLYPH_SELECTORS = re.compile("[\u180b-\u180d\u180f\ufe00-\ufe0d\U000e0100-\U000e01ef]")
+
 
 def _in_name(char: str) -> bool:
-    # Combining marks spell vowels in Hindi, Thai and others. Variation selectors
-    # are marks too, but only pick how the emoji before them is drawn.
-    return char.isalnum() or (unicodedata.category(char) in ("Mn", "Mc") and not "\ufe00" <= char <= "\ufe0f")
+    # Combining marks spell vowels in Hindi, Thai and others. U+FE0E and U+FE0F are
+    # marks too, but belong to the emoji before them, which isn't kept either.
+    return char.isalnum() or (unicodedata.category(char) in ("Mn", "Mc") and char not in "\ufe0e\ufe0f")
 
 
 def page_stem(title: str, ascii_stem: str) -> str:
@@ -32,7 +37,7 @@ def page_stem(title: str, ascii_stem: str) -> str:
     titles keep their names. A digest stands in for what the name can't hold: the
     tail of a long title, or a title with no letter or digit (an emoji).
     """
-    text = unicodedata.normalize("NFC", title.lower())
+    text = unicodedata.normalize("NFC", _GLYPH_SELECTORS.sub("", title.lower()))
     stem = "-".join("".join(c if _in_name(c) else " " for c in text).split())
     if stem.isascii() and (stem or title.isascii()):
         return ascii_stem
