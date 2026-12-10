@@ -18,6 +18,7 @@ from obsidian_wiki.graph_analysis import neighborhood, parse_vault_graph, shorte
 from obsidian_wiki.graphrag import build_index
 from obsidian_wiki.links import PageIndex, strip_code
 from obsidian_wiki.lint import lint_vault
+from obsidian_wiki.page_names import page_stem
 
 
 def _write(vault: Path, rel: str, body: str = "", frontmatter: str = "") -> None:
@@ -74,6 +75,23 @@ def test_a_link_resolves_in_either_unicode_form(name: str, file_form: str, link_
     for target in (link, f"concepts/{link}.md", f"./{link}"):
         assert index.resolve(target, "concepts/other.md") == page_id
         assert not index.is_ambiguous(target, "concepts/other.md")
+
+
+@pytest.mark.parametrize("title", [
+    "葛\U000e0100城",        # ideographic variation sequence
+    "ᠠ\u180bᠨ\u180f",        # Mongolian free variation selectors
+    "漢\ufe00字 Cafe\u0301",  # together with a decomposed letter
+])
+def test_a_link_with_glyph_selectors_resolves_with_or_without_them_in_the_name(title: str) -> None:
+    """`page_stem` leaves them out, but a file named by hand may keep them."""
+    saved, by_hand = page_stem(title, "note"), title.lower().replace(" ", "-")
+    for stem in (saved, by_hand):
+        index = PageIndex([f"concepts/{stem}.md", "concepts/other.md"])
+        for target in (title, f"concepts/{title}.md", f"./{title}"):
+            assert index.resolve(target, "concepts/other.md") == stem
+    both = PageIndex([f"concepts/{saved}.md", f"concepts/{by_hand}.md"])
+    assert both.ids() == [saved, by_hand]
+    assert (both.resolve(saved), both.resolve(title)) == (saved, by_hand)
 
 
 def test_two_files_that_differ_only_in_unicode_form_stay_two_pages() -> None:

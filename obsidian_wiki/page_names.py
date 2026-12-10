@@ -8,20 +8,16 @@ for that title and two such titles do not end up in one file.
 from __future__ import annotations
 
 import hashlib
-import re
 import unicodedata
 from pathlib import Path
 
+from obsidian_wiki.links import GLYPH_SELECTORS
 from obsidian_wiki.memory import parse_frontmatter
 from obsidian_wiki.vault import split_frontmatter
 
 # File systems cap a name at 255 bytes, and one Hangul or Han letter takes 3.
 # 180 leaves room for `.md` and the temp-file and conflict-copy affixes.
 MAX_STEM_BYTES = 180
-
-# Invisible marks that pick a glyph for the Mongolian, Han or other letter before
-# them. The word is the same without them, so they are dropped, not turned into `-`.
-_GLYPH_SELECTORS = re.compile("[\u180b-\u180d\u180f\ufe00-\ufe0d\U000e0100-\U000e01ef]")
 
 
 def _in_name(char: str) -> bool:
@@ -37,7 +33,7 @@ def page_stem(title: str, ascii_stem: str) -> str:
     titles keep their names. A digest stands in for what the name can't hold: the
     tail of a long title, or a title with no letter or digit (an emoji).
     """
-    text = unicodedata.normalize("NFC", _GLYPH_SELECTORS.sub("", title.lower()))
+    text = unicodedata.normalize("NFC", GLYPH_SELECTORS.sub("", title.lower()))
     stem = "-".join("".join(c if _in_name(c) else " " for c in text).split())
     if stem.isascii() and (stem or title.isascii()):
         return ascii_stem
