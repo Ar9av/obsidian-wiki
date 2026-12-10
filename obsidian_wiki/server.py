@@ -42,6 +42,7 @@ from obsidian_wiki.context_pack import ContextError, build_context_pack
 from obsidian_wiki.graphrag import query as graph_query
 from obsidian_wiki.staging import StagingError, list_staged, resolve_in_vault
 from obsidian_wiki.lint import lint_vault
+from obsidian_wiki.page_names import page_path, page_stem
 from obsidian_wiki import sync as vault_sync
 from obsidian_wiki.sync import _git
 from obsidian_wiki.vault import is_instruction_file, iter_md, iter_md_under, okignore_patterns, okignored, skipped_dir
@@ -93,14 +94,18 @@ def _resolve(rel: str) -> Path:
         raise HTTPException(400, str(exc)) from exc
 
 
-def _slug(title: str) -> str:
+def _ascii_slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "untitled"
 
 
 def _category_slug(category: str) -> str:
     """Slugify a category, preserving a reserved leading underscore."""
-    slug = _slug(category)
+    slug = page_stem(category, _ascii_slug(category))
     return f"_{slug}" if category.lower().startswith("_") else slug
+
+
+def _page_rel(title: str, category: str) -> str:
+    return page_path(VAULT, _category_slug(category), title, _ascii_slug(title))
 
 
 def search(q: str, limit: int = 8, path_prefix: str = "") -> dict[str, Any]:
@@ -220,11 +225,13 @@ def write_page(
     summary: str = "",
     upsert: bool = True,
 ) -> dict[str, Any]:
-    rel = f"{_category_slug(category)}/{_slug(title)}.md"
-    target = _resolve(rel)
+    rel = _page_rel(title, category)
+    _resolve(rel)
     content = _write_hook(rel, title, category, content, tags or [], sources or [], summary)
     with _VAULT_WRITE_LOCK:
-        return _write_page_locked(rel, target, title, category, content,
+        # Again under the lock: the path depends on what is on disk, and the hook may take seconds.
+        rel = _page_rel(title, category)
+        return _write_page_locked(rel, _resolve(rel), title, category, content,
                                   tags=tags, sources=sources, summary=summary, upsert=upsert)
 
 
@@ -352,7 +359,7 @@ def write_pages(pages: list[PageWrite]) -> dict[str, Any]:
     # rejects the whole batch before anything is written, like every other check here.
     hooked = []
     for page in pages:
-        rel = f"{_category_slug(page.category)}/{_slug(page.title)}.md"
+        rel = _page_rel(page.title, page.category)
         _resolve(rel)
         content = _write_hook(rel, page.title, page.category, page.content, page.tags, page.sources, page.summary)
         hooked.append(page.model_copy(update={"content": content}))
@@ -363,7 +370,7 @@ def write_pages(pages: list[PageWrite]) -> dict[str, Any]:
     # server still can; that one is unavoidable.)
     with _VAULT_WRITE_LOCK:
         for page in pages:
-            rel = f"{_category_slug(page.category)}/{_slug(page.title)}.md"
+            rel = _page_rel(page.title, page.category)
             target = _resolve(rel)
             if rel in seen:
                 raise HTTPException(400, f"two pages in this batch write {rel}")
