@@ -397,6 +397,14 @@ parseable like every other operation. `created:` is preserved across updates. Us
 rough capture you intend to promote with `wiki-ingest` later — the same role `_raw/` plays for the
 `wiki-capture` skill.
 
+The slug keeps letters and digits of every script (`JWT 만료 정책` → `jwt-만료-정책.md`), for the
+category folder too. A non-ASCII name that would pass 180 bytes is cut and ends in a short hash, and a title
+with no letter or digit, such as an emoji, becomes `untitled-<hash>.md`. Earlier versions kept only `a-z0-9`:
+a page they saved as, say, `jwt.md` or `untitled.md` is still the one updated when you write its exact title
+to the same category. Pages in a category whose folder name changed (`개념` was `untitled/`) stay in the
+old folder, and writing one again creates a second copy in the new folder; `obsidian-wiki lint` lists
+such pairs under `duplicate_titles`.
+
 `POST /v1/pages` writes exactly what you send. It does not distil, dedupe, or cross-link — those are
 the agent's job, via the `wiki-capture` and `cross-linker` skills. Call `POST /v1/memory/sync`
 afterwards to fold the new pages into `index.md` and `hot.md`.

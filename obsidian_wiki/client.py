@@ -46,6 +46,7 @@ from typing import Any, Iterable, Optional, Sequence, Union
 
 from obsidian_wiki import clock as _clock
 from obsidian_wiki import memory as _mem
+from obsidian_wiki.page_names import page_path
 
 DEFAULT_CATEGORY = "references"
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -58,7 +59,7 @@ class MemoryError_(RuntimeError):
     """Re-exported so callers can catch one exception type from this module."""
 
 
-def _slug(text: str, *, limit: int = 60) -> str:
+def _ascii_slug(text: str, *, limit: int = 60) -> str:
     slug = _SLUG_RE.sub("-", text.strip().casefold()).strip("-")
     return (slug[:limit].rstrip("-") or "note")
 
@@ -210,7 +211,7 @@ class Memory:
         title = (title or _title_from(body)).strip()
         category = _mem.check_scope(category) or DEFAULT_CATEGORY
 
-        relative = f"{category}/{_slug(title.rstrip(chr(46)))}.md"
+        relative = page_path(self.vault, category, title, _ascii_slug(title.rstrip(chr(46))))
         target = _mem.resolve_in_vault(self.vault, relative) if hasattr(_mem, "resolve_in_vault") else self.vault / relative
         today = _mem.today(_clock.wiki_timezone(self.vault))
         created = today

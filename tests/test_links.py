@@ -9,12 +9,16 @@ one node and project-relative links were reported missing.
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
+
+import pytest
 
 from obsidian_wiki.graph_analysis import neighborhood, parse_vault_graph, shortest_path
 from obsidian_wiki.graphrag import build_index
 from obsidian_wiki.links import PageIndex, strip_code
 from obsidian_wiki.lint import lint_vault
+from obsidian_wiki.page_names import page_stem
 
 
 def _write(vault: Path, rel: str, body: str = "", frontmatter: str = "") -> None:
@@ -57,6 +61,44 @@ def test_shared_names_get_path_ids_and_resolve_to_the_nearest_page() -> None:
 
 def test_relative_link_cannot_escape_the_vault() -> None:
     assert PageIndex(["a.md"]).resolve("../../a", "x/y.md") is None
+
+
+@pytest.mark.parametrize("name", ["Café Notes", "로그인 정책"])
+@pytest.mark.parametrize("file_form", ["NFC", "NFD"])
+@pytest.mark.parametrize("link_form", ["NFC", "NFD"])
+def test_a_link_resolves_in_either_unicode_form(name: str, file_form: str, link_form: str) -> None:
+    """macOS text is often decomposed (NFD); page names are written composed (NFC)."""
+    stem, link = unicodedata.normalize(file_form, name), unicodedata.normalize(link_form, name)
+    index = PageIndex([f"concepts/{stem}.md", "concepts/other.md"])
+    page_id = index.id_for(f"concepts/{stem}.md")
+    assert page_id == stem.lower().replace(" ", "-")  # ids keep the file's own form
+    for target in (link, f"concepts/{link}.md", f"./{link}"):
+        assert index.resolve(target, "concepts/other.md") == page_id
+        assert not index.is_ambiguous(target, "concepts/other.md")
+
+
+@pytest.mark.parametrize("title", [
+    "葛\U000e0100城",        # ideographic variation sequence
+    "ᠠ\u180bᠨ\u180f",        # Mongolian free variation selectors
+    "漢\ufe00字 Cafe\u0301",  # together with a decomposed letter
+])
+def test_a_link_with_glyph_selectors_resolves_with_or_without_them_in_the_name(title: str) -> None:
+    """`page_stem` leaves them out, but a file named by hand may keep them."""
+    saved, by_hand = page_stem(title, "note"), title.lower().replace(" ", "-")
+    for stem in (saved, by_hand):
+        index = PageIndex([f"concepts/{stem}.md", "concepts/other.md"])
+        for target in (title, f"concepts/{title}.md", f"./{title}"):
+            assert index.resolve(target, "concepts/other.md") == stem
+    both = PageIndex([f"concepts/{saved}.md", f"concepts/{by_hand}.md"])
+    assert both.ids() == [saved, by_hand]
+    assert (both.resolve(saved), both.resolve(title)) == (saved, by_hand)
+
+
+def test_two_files_that_differ_only_in_unicode_form_stay_two_pages() -> None:
+    """Possible on Linux. Each link goes to the file spelled the same way."""
+    forms = [unicodedata.normalize(form, "café") for form in ("NFC", "NFD")]
+    index = PageIndex([f"concepts/{stem}.md" for stem in forms])
+    assert [index.resolve(stem) for stem in forms] == index.ids() == forms
 
 
 def test_strip_code_drops_fences_and_inline_spans_only() -> None:
@@ -129,6 +171,13 @@ def test_lint_ignores_links_in_code_and_still_reports_real_breaks(tmp_path: Path
     _write(tmp_path, "concepts/a.md", "Write `[[wikilinks]]` like this.\n\n```\n[[example]]\n```\n[[missing]]")
     broken = lint_vault(tmp_path, require_trust_ledger=False)["findings"]["broken_links"]
     assert broken == [{"page": "concepts/a.md", "target": "missing"}]
+
+
+def test_lint_and_graph_follow_a_decomposed_link(tmp_path: Path) -> None:
+    _write(tmp_path, "concepts/café.md")
+    _write(tmp_path, "concepts/other.md", f"[[{unicodedata.normalize('NFD', 'Café')}]]")
+    assert lint_vault(tmp_path, require_trust_ledger=False)["findings"]["broken_links"] == []
+    assert parse_vault_graph(tmp_path)[0]["other"] == build_index(tmp_path)["other"]["out_links"] == ["café"]
 
 
 def test_agent_instruction_files_are_not_pages(tmp_path: Path) -> None:
