@@ -50,7 +50,7 @@ The deterministic `lint`, `trust-record`, and `trust-check` commands use the sam
 | Variable | What it does | Default |
 |---|---|---|
 | `OBSIDIAN_VAULT_PATH` | **Required.** Absolute path to your vault | — |
-| `OBSIDIAN_WIKI_REPO` | Where this repo is cloned (set by setup; used for skill/asset lookups) | *auto* |
+| `OBSIDIAN_WIKI_REPO` | Where this repo is cloned (set by setup; used for skill/asset lookups). If your version manager keeps a stable alias to the install, such as mise's `latest`, set this to the path through the alias and run `obsidian-wiki setup`: skill links then use it, and upgrades keep it while it still leads to the running install | *auto* |
 | `OBSIDIAN_SOURCES_DIR` | Comma-separated source directories to ingest documents from | *(empty)* |
 | `OBSIDIAN_CATEGORIES` | Wiki page categories (directories created in the vault) | `concepts,entities,skills,references,synthesis,journal` |
 | `OBSIDIAN_MAX_PAGES_PER_INGEST` | Max pages created or updated per ingest | `15` |

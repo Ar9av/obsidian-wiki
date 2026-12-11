@@ -70,11 +70,30 @@ def skills_dir() -> Path:
     """Return the directory holding the bundled skill folders."""
     for cand in (_pkg_dir() / "_data" / "skills", _pkg_dir().parent / "skills"):
         if cand.is_dir():
-            return cand
+            return _as_configured(cand)
     raise FileNotFoundError(
         "Could not locate bundled skills. Reinstall obsidian-wiki "
         "(`pip install --force-reinstall obsidian-wiki`)."
     )
+
+
+def _as_configured(skills: Path) -> Path:
+    """Spell *skills* through ``OBSIDIAN_WIKI_REPO`` when that is the same folder.
+
+    A version manager can keep a stable alias (mise: ``latest``) beside each
+    versioned install, while ``__file__`` always resolves to the versioned one.
+    A user who points the config at the alias keeps it, in the config and in the
+    skill links. A path that leads anywhere else is stale and gets replaced.
+    """
+    configured = _read_config_value("OBSIDIAN_WIKI_REPO")
+    if configured:
+        alias = Path(configured).expanduser() / skills.name
+        try:
+            if alias.is_absolute() and alias.samefile(skills):
+                return alias
+        except OSError:
+            pass
+    return skills
 
 
 def extension_dir() -> Path | None:
