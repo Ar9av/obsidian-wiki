@@ -88,7 +88,7 @@ The next command refreshes the skills already installed in your agents; run
 | Command | What it does |
 |---|---|
 | `query <question>` | Answer a question from the configured vault's index |
-| `lint [vault]` | Find missing frontmatter, broken links, duplicates, orphans, `snapshot_mismatch` (a warning when optional `snapshots:` does not match the ledger invert — the page is reported, never rewritten, and `--strict` does not promote it), and `sources:` entries holding a machine absolute path (`machine_path_sources`, a warning — the page is reported, never rewritten), and counts or amounts with no date on the line, such as `23 stars` or `55 customers` (`undated_claims`, a warning with page and line; dated headings, `journal/`, code, and quotes are exempt), and manifest sources whose listed pages are empty or all missing (`uncovered_sources`, a warning — a source dropped between ingest and now), and `[[page#Heading]]` / `[[page#^block-id]]` links whose target page exists but whose heading or block id does not (`broken_heading_anchors`, a warning with page, target and anchor; headings match ignoring case and punctuation, nested `#H1#H2` checks the last segment, code is ignored — such a link silently opens the page at the top), and Markdown files over 1,000,000 bytes, which Obsidian can't open (`oversized_pages`, a warning with the size in bytes; `_raw/` is included, since Obsidian loads it too). Paths listed in the vault-root `.okignore` (gitignore-style: `_inbox/`, `/notes/old`, `*.draft.md`; no `!` negation) are skipped, as they are by the other commands that read pages (`query`, `graph-query`, `graph-analyse`, `context-pack`, `recall`, `trust-*`, `memory`, `staging list`, `batch-plan`, the server's search and status). It hides pages from those walks and is not access control: a path you name yourself still opens (`staging promote`, the server's `read_page`), and `sync` still commits ignored files |
+| `lint [vault]` | Find missing frontmatter, broken links, duplicates, orphans, `snapshot_mismatch` (a warning when optional `snapshots:` does not match the ledger invert — the page is reported, never rewritten, and `--strict` does not promote it), and `sources:` entries holding a machine absolute path (`machine_path_sources`, a warning — the page is reported, never rewritten), `^[file.md:42-58]` citations whose lines don't exist (`broken_citations`, a warning), and counts or amounts with no date on the line, such as `23 stars` or `55 customers` (`undated_claims`, a warning with page and line; dated headings, `journal/`, code, and quotes are exempt), and manifest sources whose listed pages are empty or all missing (`uncovered_sources`, a warning — a source dropped between ingest and now), and `[[page#Heading]]` / `[[page#^block-id]]` links whose target page exists but whose heading or block id does not (`broken_heading_anchors`, a warning with page, target and anchor; headings match ignoring case and punctuation, nested `#H1#H2` checks the last segment, code is ignored — such a link silently opens the page at the top), and Markdown files over 1,000,000 bytes, which Obsidian can't open (`oversized_pages`, a warning with the size in bytes; `_raw/` is included, since Obsidian loads it too). Paths listed in the vault-root `.okignore` (gitignore-style: `_inbox/`, `/notes/old`, `*.draft.md`; no `!` negation) are skipped, as they are by the other commands that read pages (`query`, `graph-query`, `graph-analyse`, `context-pack`, `recall`, `trust-*`, `memory`, `staging list`, `batch-plan`, the server's search and status). It hides pages from those walks and is not access control: a path you name yourself still opens (`staging promote`, the server's `read_page`), and `sync` still commits ignored files |
 | `eval` | Score the query index against a gold set — recall@k, MRR, intent accuracy |
 | `recall [prompt]` | Print up to 4 notes relevant to a prompt as `[[link]] — summary` lines, or nothing. A note counts only when at least two prompt words match its title, aliases, tags, or summary as whole words. `--hook` reads a Claude Code UserPromptSubmit payload from stdin; `--max-notes`, `--max-chars` |
 
@@ -637,9 +637,12 @@ With `WIKI_STAGED_WRITES=true`, skills write pages into `_staging/` for review i
 
 | Command | What it does |
 |---|---|
-| `staging list` | Inventory `_staging/`, with each file's kind and content revisions |
+| `staging list` | Inventory `_staging/`, with each file's kind, content revisions, and `risks`: the reasons it needs a person |
 | `staging promote <path>` | Move a staged page to its live path |
 | `staging discard <path>` | Move a staged file back to `_raw/rejected-…` |
+| `staging triage <path>...` | Send the named pages live, except the ones that need a person. Used with `WIKI_STAGED_WRITES=risky` |
+
+`staging triage` holds a page when its `base_confidence` is missing or below `WIKI_REVIEW_MIN_CONFIDENCE` (default 0.4), when it adds a `contradicts` relationship, an `^[ambiguous]` claim or a `superseded_by` that the live page doesn't have, when required frontmatter is missing, when the live page changed after the draft was written, or when it is a `.patch.md`. It prints the reason for each page it holds. It only looks at the pages you name, because `_staging/` can also hold playbook revisions, which are always reviewed.
 
 `raw-expire [--apply] [--delete] [--json]` sweeps `_raw/` for unpromoted notes whose frontmatter `expires: YYYY-MM-DD` has passed: dry run by default, `--apply` moves them to `_raw/_expired/<task>/…`, `--delete` removes them. `_raw/_archived/`, manifest-ingested notes and each folder's `_index.md` are skipped. See [`_raw/` staging directory](configuration.md#_raw-staging-directory); `scripts/raw-expire.sh` is the cron wrapper.
 
@@ -770,6 +773,34 @@ obsidian-wiki code-understand --project . --since <last_commit_synced> --pretty
 ```
 
 Most commands accept `--json` and/or `--pretty` for machine-readable output.
+
+### Removing a source, and re-checking web pages
+
+| Command | What it does |
+|---|---|
+| `sources remove <source> [--apply]` | Take an ingested source back out. Dry run unless `--apply` |
+| `sources urls [--older-than DAYS]` | List ingested web addresses, oldest check first, and mark the ones due (default 30 days) |
+| `sources compare <url> <file\|->` | Diff freshly fetched text against the saved copy. Prints `unchanged`, `changed`, `no_baseline` or `unusable`, and changes no page |
+| `sources save <url> <file\|-> --pages <page>... [--with TOOL]` | Keep fetched text as `_raw/_archived/web-<slug>-<date>.md`, and record it in the manifest and in each page's `snapshots:` |
+
+All four take `--vault` (a path or `@name`) and `--json`.
+
+```bash
+obsidian-wiki sources remove _raw/_archived/old-report.md            # show what would happen
+obsidian-wiki sources remove _raw/_archived/old-report.md --apply
+obsidian-wiki sources urls --older-than 60
+obsidian-wiki sources compare https://example.com/pricing fetched.md
+```
+
+**`sources remove`** names a source by its manifest key, `source_id`, file path or URL.
+
+- A page is archived only when nothing else supports it: no other manifest entry lists it, its `sources:` and `snapshots:` name nothing else, and its `lifecycle` is not `reviewed` or `verified`.
+- Every other page stays as it is. The command prints why, and adds one to-do listing those pages, because only an agent can take one source's claims out of a page built from several.
+- Nothing is deleted. Archived pages move to `_archives/forgotten/<date>/`, and the removed manifest entry is saved there as `removed-source.json`. To undo, move the pages back and restore the entry.
+- The source file is not touched. If it is still in a folder you ingest from, the next ingest sees it as new, so move it out first.
+- Links to archived pages become broken links. Run `obsidian-wiki lint` to find them.
+
+**`sources compare` never goes online.** The agent fetches the page with the tools it ingests with, and the command compares text, ignoring spacing. Text under 30% of the saved length is reported as `unusable`, since a login page or a blank render is not an edit. Fetch with the same tool as last time (`fetched_with` in the output), because two tools extract the same page differently.
 
 ### Manifest write safety
 

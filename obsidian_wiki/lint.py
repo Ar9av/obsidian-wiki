@@ -14,6 +14,8 @@ from obsidian_wiki.graph_analysis import iter_pages as iter_graph_pages
 from obsidian_wiki.links import PageIndex, strip_code
 from obsidian_wiki.provenance import (
     archive_wikilink_relpath,
+    archived_names,
+    citation_issues,
     clip_url_index,
     expected_snapshots_for_page,
     invert_pages,
@@ -318,7 +320,7 @@ def _undated_claims(body: str, first_line: int) -> list[dict[str, Any]]:
     return claims
 
 
-def _parse_page(path: Path, vault: Path) -> dict[str, Any]:
+def _parse_page(path: Path, vault: Path, archived: dict[str, list[str]] | None = None) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8", errors="replace")
     frontmatter, body = split_frontmatter(text)
     relative_parts = path.relative_to(vault).parts
@@ -384,6 +386,7 @@ def _parse_page(path: Path, vault: Path) -> dict[str, Any]:
         "values": values,
         "archive_broken": broken_archive_links,
         "undated_claims": undated,
+        "citation_issues": citation_issues(vault, stripped_body, archived or {}),
     }
 
 
@@ -415,7 +418,8 @@ def lint_vault(
         if required_trust_fields is not None
         else TRUST_REQUIRED_FRONTMATTER
     )
-    pages = [_parse_page(path, vault) for path in iter_md(vault, SKIP_DIRS)]
+    archived = archived_names(vault)
+    pages = [_parse_page(path, vault, archived) for path in iter_md(vault, SKIP_DIRS)]
     # A large folder index is split into `<folder>/_index/` files, which no page
     # scan visits: they are link targets, and their links count as incoming.
     splits = [_parse_page(path, vault) for path in sorted(vault.glob("*/_index/*.md"))]
@@ -552,6 +556,10 @@ def lint_vault(
         for page in pages
         if page["slug"] not in RESERVED_PAGE_STEMS
         for claim in page["undated_claims"]
+    ]
+
+    broken_citations = [
+        {"page": page["path"], **issue} for page in pages for issue in page["citation_issues"]
     ]
 
     orphan_pages = []
@@ -777,6 +785,7 @@ def lint_vault(
         "orphan_pages": sorted(orphan_pages),
         "oversized_pages": oversized_pages,
         "undated_claims": undated_claims,
+        "broken_citations": broken_citations,
         "typed_relationship_issues": typed_relationship_issues,
         # Sorted by page: these findings get diffed between CI runs.
         "temporal_errors": sorted(temporal_errors, key=lambda item: item["page"]),
@@ -839,6 +848,7 @@ def lint_vault(
                 "oversized_pages",
                 "broken_heading_anchors",
                 "undated_claims",
+                "broken_citations",
                 "typed_relationship_issues",
                 "superseded_dangling",
                 "redirect_issues",

@@ -17,6 +17,7 @@ import re
 from collections import defaultdict
 from typing import Iterable, Optional
 from unicodedata import normalize
+from urllib.parse import unquote
 
 #: Obsidian does not treat a `[[link]]` inside inline code or a fenced block as
 #: a link, so neither does anything that walks the link graph.
@@ -118,7 +119,8 @@ class PageIndex:
         (NFD) form, since `é` can be spelled either way in a link and in a file name,
         else the same without glyph selectors, which `page_names` leaves out.
         Ids keep the file's spelling: `decisions` searches page text for them."""
-        forms = [f for text in (target, GLYPH_SELECTORS.sub("", target))
+        # A Markdown link writes a space as `%20`; tried last, so a real `%` in a name wins.
+        forms = [f for text in (target, GLYPH_SELECTORS.sub("", target), unquote(target))
                  for f in (text, normalize("NFC", text), normalize("NFD", text))]
         for form in dict.fromkeys(forms):
             found = self._lookup(form, source)

@@ -14,7 +14,7 @@ You are ingesting source documents into an Obsidian wiki. Your job is not to sum
 `WRITING.md` preferences apply only to newly drafted or rewritten natural-language Markdown; preserve source content and structured records.
 
 1. **Resolve config** — follow the Config Resolution Protocol in `llm-wiki/SKILL.md` (inline `@name` override → walk up CWD for `.env` → global config → prompt setup). This gives `OBSIDIAN_VAULT_PATH`, `OBSIDIAN_SOURCES_DIR`, `OBSIDIAN_LINK_FORMAT` (default: `wikilink`), and `WIKI_STAGED_WRITES`. Only read the specific variables you need — do not log, echo, or reference any other values from these files.
-2. **Check `WIKI_STAGED_WRITES`** — if set to `true`, all new and updated category pages go to `_staging/<category>/` instead of their final location. Tell the user at the start of the ingest: "Staged writes mode is enabled — pages will land in `_staging/` for your review. Run `/wiki-stage-commit` when ready to promote."
+2. **Check `WIKI_STAGED_WRITES`** — if set to `true`, all new and updated category pages go to `_staging/<category>/` instead of their final location. Tell the user at the start of the ingest: "Staged writes mode is enabled — pages will land in `_staging/` for your review. Run `/wiki-stage-commit` when ready to promote." If it is `risky`, say instead: "Pages with low confidence or a contradiction will wait in `_staging/`; the rest go live."
 3. Read `.manifest.json` at the vault root to check what's already been ingested
 4. Read `index.md` to understand current wiki content
 5. Read `log.md` to understand recent activity
@@ -49,7 +49,7 @@ Output: `{"new": [...], "modified": [...], "unchanged": [...], "missing": [...],
 - `new` → ingest these
 - `modified` → re-ingest these (content changed since last run)
 - `unchanged` → skip entirely — hash matches, content is identical
-- `missing` → vault-local source in the manifest that is no longer on disk; skip and optionally clean up
+- `missing` → vault-local source in the manifest that is no longer on disk; skip it. If the user wants it gone, see *Removing a source* below
 - `unavailable` → machine-local source (home-relative or absolute key) that is absent on this machine, e.g. a synced entry from another host; skip it, do **not** treat it as missing or clean it up
 
 After ingesting each source, record its hash:
@@ -67,6 +67,17 @@ Ingest everything regardless of manifest state. Use when:
 - The user explicitly asks for a full ingest
 - The manifest is missing or corrupted
 - After a `wiki-rebuild` has cleared the vault
+
+### Source upkeep
+
+**Removing a source** ("remove this source", "forget what came from X"):
+
+1. Run `obsidian-wiki sources remove <source>`. It is a dry run. Show the user which pages would be archived and which would stay, with the reasons.
+2. On their yes, run it again with `--apply`. Nothing is deleted and the source file is not touched. If that file sits in a folder the user ingests from, tell them the next ingest will bring it back.
+3. Rebuild each page it kept: re-read the page's other sources, take out the claims only the removed source supports (its `^[file:lines]` citations point to them), drop it from `sources:`, `snapshots:` and **Sources**, and recompute `base_confidence`. If you can't tell where a claim came from, keep it, mark it `^[ambiguous]` and tell the user. Then close the to-do the command added.
+4. Run `obsidian-wiki lint` and fix links to the archived pages.
+
+**Re-checking web sources** ("have any ingested pages changed?"): follow *Re-checking a URL* in `references/url-sources.md`.
 
 ### Raw Mode
 Process draft pages from the `_raw/` staging directory inside the vault. Use when:
@@ -91,7 +102,7 @@ That CLI writes YAML `snapshots:` as a quoted wikilink **list** with display tex
 
 - Every created or updated page must end with a **Sources** section whose clickable entries may be Obsidian wikilinks to those snapshots: `[[_raw/_archived/<filename>]]`. The snapshots CLI does not touch the body.
 - Do **not** add a live URL to YAML `sources:` or to the Sources section just because the draft recorded a webpage. Optional non-link breadcrumb: *Clipped from https://…* (plain text, not a markdown/wikilink).
-- **URL exception:** link a live URL only when this ingest **fetched the network** (`/ingest-url` / `ingest-url`) and there is **no** local snapshot file. Then YAML may use `url:<canonical-url>` and the Sources section may use a markdown link to that URL.
+- **URL exception:** link a live URL only when this ingest **fetched the network** (`/ingest-url` / `ingest-url`) and there is **no** snapshot the user saved themselves. Then YAML may use `url:<canonical-url>` and the Sources section may use a markdown link to that URL.
 - Agent-session keys (`agent:…`) still apply when the only origin is a conversation, not a file. Do not invent a `_raw/` path that does not exist.
 
 The pending `_raw/` path (before archive) is staging — never leave it as YAML `sources:` on a live page.
@@ -399,6 +410,14 @@ Pages without a `tier:` field are treated as `supporting`. When in doubt, err to
 
 For each page in your plan:
 
+**If `WIKI_STAGED_WRITES=risky`:** write every page, new or updated, as a **whole page** at `_staging/<category>/page.md` (for an update: copy the live page, then edit the copy; no patch file). Set `base_confidence` and mark contradictions honestly, because the check reads them. Then run, naming only the pages you just wrote:
+
+```bash
+obsidian-wiki staging triage _staging/<category>/page.md [more...]
+```
+
+It sends the safe pages live and prints why it held the others. Tell the user what was held and that `/wiki-stage-commit` reviews it. Do not promote a held page yourself, or change its confidence or markers to get it through. Use the live path (`<category>/page.md`) in the manifest. The rest of this step applies to what you write in each page.
+
 **If `WIKI_STAGED_WRITES=true`, apply the staging rules below before writing anything:**
 
 - **New pages** go to `_staging/<category>/page.md` instead of `<category>/page.md`. The page content is identical to what it would be in the live wiki — only the location differs.
@@ -496,7 +515,7 @@ When **updating** an existing page, recompute `base_confidence` only if sources 
 **Apply provenance markers** per the convention in `llm-wiki` (Provenance Markers section):
 - Inferred claims get a trailing `^[inferred]`
 - Ambiguous/contested claims get a trailing `^[ambiguous]`
-- Extracted claims need no marker
+- Extracted claims need no marker. For a figure, quote, decision or date from a text file kept in the vault, add a line citation, `^[_raw/_archived/<file>:42-58]` (see *Line citations* in `llm-wiki`)
 - After writing the page, count rough fractions and write them to a `provenance:` frontmatter block (extracted/inferred/ambiguous summing to ~1.0). When updating an existing page, recompute and update the block.
 
 ### Step 6: Update Cross-References

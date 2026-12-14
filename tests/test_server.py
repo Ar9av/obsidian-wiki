@@ -742,6 +742,18 @@ def test_memory_forget_archives_a_page_recoverably(client, tmp_path):
             server.forget_page(bad)
 
 
+def test_memory_read_lists_the_pages_that_link_here(client, tmp_path):
+    server = sys.modules["obsidian_wiki.server"]
+    _page(tmp_path, "concepts/Offline first.md", "---\ntitle: o\n---\nSelf [[Offline first]].\n")
+    _page(tmp_path, "concepts/wiki.md", "---\ntitle: w\n---\nSee [[Offline first|it]].\n")
+    _page(tmp_path, "notes/md.md", "---\ntitle: m\n---\nSee [it](../concepts/Offline%20first.md#why).\n")
+    _page(tmp_path, "concepts/code.md", "---\ntitle: c\n---\nNot a link: `[[Offline first]]`.\n")
+    _page(tmp_path, "_raw/draft.md", "---\ntitle: d\n---\n[[Offline first]]\n")
+    out = server.read_page_with_backlinks("concepts/Offline first.md")
+    assert out["backlinks"] == ["concepts/wiki.md", "notes/md.md"] and "Self" in out["markdown"]
+    assert server.read_page_with_backlinks("_raw/draft.md")["backlinks"] == []
+
+
 def test_read_only_server_does_not_expose_memory_forget(client):
     import anyio
 

@@ -6,7 +6,7 @@ description: >
 
 # Wiki Stage Commit — Staged Write Promotion
 
-You are reviewing LLM-written pages that are waiting in `_staging/` for human approval before they land in the live wiki. This skill is only useful when `WIKI_STAGED_WRITES=true` in the vault config.
+You are reviewing LLM-written pages that are waiting in `_staging/` for human approval before they land in the live wiki. This skill is only useful when `WIKI_STAGED_WRITES` is `true` or `risky` in the vault config. Each entry from `staging list` carries `risks`, the reasons a person should look at it: show them with the page.
 
 ## Before You Start
 
@@ -38,6 +38,7 @@ Each entry carries:
 | `staged_path` | vault-relative path of the staged file |
 | `live_path` | where it will land (a `.patch.md` targets the page it is named after) |
 | `kind` | `new`, `update`, or `patch` |
+| `risks` | why it needs a person: low confidence, a contradiction, missing frontmatter, or a live page that has changed since. Empty when nothing was found |
 | `staged_revision` | content hash of the staged file, as you are seeing it now |
 | `live_revision` | content hash of the live page, or `null` if there is none yet |
 | `staged_mtime` | when it was staged |

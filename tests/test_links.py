@@ -191,3 +191,9 @@ def test_agent_instruction_files_are_not_pages(tmp_path: Path) -> None:
     assert report["stats"]["pages"] == 2
     assert "README" not in str(report["findings"]["missing_frontmatter"])
     assert report["findings"]["broken_links"] == []
+
+
+def test_a_percent_encoded_markdown_link_resolves():
+    index = PageIndex(["concepts/Offline first.md", "concepts/100%25.md", "concepts/100%.md"])
+    assert index.resolve("../concepts/Offline%20first.md", "notes/a.md") == "offline-first"
+    assert index.resolve("100%25") == "100%25"

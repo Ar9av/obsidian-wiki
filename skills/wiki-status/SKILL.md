@@ -106,7 +106,7 @@ Compare current sources against the manifest. Classify each source file:
 | **Modified** | File in manifest, hash differs from `content_hash` | Needs re-ingesting |
 | **Touched** | File in manifest, mtime newer but hash unchanged | Skip — content identical, no re-ingest needed |
 | **Unchanged** | File in manifest, mtime and hash both match | Nothing to do |
-| **Deleted** | Vault-local source in the manifest, but the file no longer exists on disk | Note it — wiki pages may be stale |
+| **Deleted** | Vault-local source in the manifest, but the file no longer exists on disk | Note it. Its pages are still in the wiki; `obsidian-wiki sources remove <source>` (a dry run) shows which of them nothing else supports. Remove only if the user asks |
 | **Unavailable** | Machine-local source (home-relative or absolute key) absent on this machine — e.g. a synced entry from another host | Skip — do not report as deleted or clean up; it may exist on the machine that ingested it |
 
 When a manifest entry has no `content_hash` (older entry), fall back to mtime comparison only.
@@ -210,7 +210,7 @@ Replace the old single-line Recommendation with a ranked **What to Do Next** sec
 
 ### 4a: Gather signals
 
-0. **Staged writes pending** (only when `WIKI_STAGED_WRITES=true`) — Glob `$OBSIDIAN_VAULT_PATH/_staging/**/*.md` and `**/*.patch.md`. Count new pages and patches separately. Report the oldest file's age (mtime). This is always listed first if any staged files exist — it has the highest intent signal (the LLM already did the work; the human just needs to review).
+0. **Staged writes pending** (only when `WIKI_STAGED_WRITES` is `true` or `risky`) — Glob `$OBSIDIAN_VAULT_PATH/_staging/**/*.md` and `**/*.patch.md`. Count new pages and patches separately. Report the oldest file's age (mtime). This is always listed first if any staged files exist — it has the highest intent signal (the LLM already did the work; the human just needs to review).
 
 1. **`_raw/` files** — list every file at the top level of `$OBSIDIAN_VAULT_PATH/_raw/` that isn't a `.gitkeep`, excluding the `_archived/` subdirectory (already-promoted drafts kept for provenance, not pending work). Count and name them.
 
@@ -220,7 +220,7 @@ Replace the old single-line Recommendation with a ranked **What to Do Next** sec
 
 4. **Synthesis opportunities** — check `hot.md` for any recent `/wiki-synthesize` run summary. If the last synthesis run reported N opportunities, surface that count. If no synthesis has been run recently (not in `hot.md` or `log.md` within last 14 days), flag it as "synthesis scan overdue".
 
-5. **Source delta** — from Step 2: count of new + modified sources ready to ingest.
+5. **Source delta** — from Step 2: count of new + modified sources ready to ingest. Also run `obsidian-wiki sources urls --json` and count the web sources that are `due` for a check; this does not go online.
 
 6. **Lint issues** — check `log.md` for a recent `/wiki-lint` run (within last 30 days). If a recent run recorded broken links or missing frontmatter, surface the count. If no lint run appears in the log, flag "lint not run recently".
 

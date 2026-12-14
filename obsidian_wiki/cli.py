@@ -2261,18 +2261,33 @@ def cmd_staging(args: argparse.Namespace) -> int:
         StagingConflict,
         StagingError,
         discard,
+        REVIEW_MIN_CONFIDENCE,
         list_staged,
         log_decisions,
         promote,
+        risks,
+        triage,
     )
 
     context = _resolve_schema_command_context(args.vault)
     if context is None:
         return 1
-    vault = context[0]
+    vault, config, _ = context
+
+    raw = config.get("WIKI_REVIEW_MIN_CONFIDENCE") or _read_config_value("WIKI_REVIEW_MIN_CONFIDENCE")
+    try:
+        floor = float(raw) if raw else REVIEW_MIN_CONFIDENCE
+        if not 0 <= floor <= 1:
+            raise ValueError
+    except ValueError:
+        print(f"error: WIKI_REVIEW_MIN_CONFIDENCE must be a number from 0 to 1, not {raw!r}", file=sys.stderr)
+        if args.staging_action == "triage":  # nothing goes live on a guess; reviewing by hand still works
+            return 1
+        floor = REVIEW_MIN_CONFIDENCE
 
     if args.staging_action == "list":
-        entries = [entry.as_dict() for entry in list_staged(vault)]
+        entries = [{**entry.as_dict(), "risks": risks(vault, entry.staged_path, min_confidence=floor)}
+                   for entry in list_staged(vault)]
         if args.json:
             print(json.dumps(entries, indent=2) if args.pretty else json.dumps(entries))
         elif not entries:
@@ -2280,12 +2295,35 @@ def cmd_staging(args: argparse.Namespace) -> int:
         else:
             for entry in entries:
                 print(f"{entry['kind']:>6}  {entry['live_path']}  ({entry['staged_path']})")
+                for risk in entry["risks"]:
+                    print(f"        {risk}")
             print(f"\n{len(entries)} staged file(s)")
         return 0
 
     if not args.path:
         print(f"error: `staging {args.staging_action}` needs a path", file=sys.stderr)
         return 1
+
+    if args.staging_action == "triage":
+        try:
+            result = triage(vault, args.path, min_confidence=floor)
+        except StagingError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        log_decisions(vault, result["promoted"])
+        if args.json:
+            print(json.dumps(result, indent=2) if args.pretty else json.dumps(result))
+            return 0
+        for item in result["promoted"]:
+            print(f"live  {item['live_path']}")
+        for item in result["held"]:
+            print(f"held  {item['staged_path']}  ({'; '.join(item['why'])})")
+        return 0
+
+    if len(args.path) > 1:
+        print(f"error: `staging {args.staging_action}` takes one path", file=sys.stderr)
+        return 1
+    args.path = args.path[0]
 
     try:
         if args.staging_action == "promote":
@@ -2334,6 +2372,67 @@ def cmd_raw_expire(args: argparse.Namespace) -> int:
     for r in results:
         print(f"{verb}  {r.path}  (expired {r.expires})" + (f" -> {r.dest}" if r.dest else ""))
     print(f"{len(results)} expired note(s)" + ("" if args.apply or not results else " (dry run; pass --apply)"))
+    return 0
+
+
+def cmd_sources(args: argparse.Namespace) -> int:
+    """Take a source back out of the wiki, or check an ingested web page for changes."""
+    from obsidian_wiki.sources import SourceError, compare_url, list_urls, remove_source, save_url
+    from obsidian_wiki.staging import StagingError
+
+    context = _resolve_schema_command_context(args.vault)
+    if context is None:
+        return 1
+    vault, config, _ = context
+    action = args.sources_action
+    try:
+        if action == "remove":
+            link_format = (config.get("OBSIDIAN_LINK_FORMAT") or _read_config_value("OBSIDIAN_LINK_FORMAT")
+                           or "wikilink").strip()
+            result = remove_source(vault, args.source, apply=args.apply, link_format=link_format)
+        elif action == "urls":
+            result = list_urls(vault, older_than=args.older_than)
+        else:
+            fetched = (sys.stdin.buffer.read() if args.file == "-" else Path(args.file).expanduser().read_bytes())
+            text = fetched.decode("utf-8", errors="replace")
+            result = (compare_url(vault, args.url, text) if action == "compare"
+                      else save_url(vault, args.url, text, args.pages, fetched_with=args.fetched_with))
+    except (SourceError, StagingError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2 if args.pretty else None))
+        return 0
+    if action == "urls":
+        for item in result:
+            print(f"{'due' if item['due'] else 'ok':<4} {item['last_seen'] or 'never':<10}  {item['url']}"
+                  + ("" if item["snapshot"] else "  (no saved copy)"))
+        print(f"{sum(item['due'] for item in result)} of {len(result)} web source(s) due for a check")
+        return 0
+    if action == "compare":
+        print(f"{result['status']}  {result['url']}")
+        print("\n".join(result.get("diff", [])))
+        if result.get("diff_lines", 0) > len(result.get("diff", [])):
+            print(f"... {result['diff_lines'] - len(result['diff'])} more line(s)")
+        return 0
+    if action == "save":
+        print(f"saved {result['snapshot']}")
+        return 0
+    for item in result["archive"]:
+        print(f"archived  {item['page']} -> {item['archived_to']}" if args.apply else f"archive   {item}")
+    for item in result["rebuild"]:
+        print(f"keep      {item['page']}  ({item['why']}; needs a rebuild without this source)")
+    for page in result["missing"]:
+        print(f"missing   {page}  (listed, not on disk)")
+    for page in result["ignored"]:
+        print(f"ignored   {page}  (not a wiki page)")
+    if args.apply:
+        print(f"Removed {', '.join(result['sources'])} from the manifest. Undo record: {result['record']}")
+        print("The source file was not touched. Run `obsidian-wiki lint` to find links to archived pages.")
+        if result.get("memory_error"):
+            print(f"warning: {result['memory_error']}", file=sys.stderr)
+    else:
+        print(f"{len(result['archive'])} page(s) to archive, {len(result['rebuild'])} to keep (dry run; pass --apply)")
     return 0
 
 
@@ -4052,10 +4151,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     st = sub.add_parser(
         "staging",
-        help="list, promote, or discard pages waiting in _staging/ (WIKI_STAGED_WRITES)",
+        help="list, promote, discard, or triage pages waiting in _staging/ (WIKI_STAGED_WRITES)",
     )
-    st.add_argument("staging_action", choices=["list", "promote", "discard"], help="what to do")
-    st.add_argument("path", nargs="?", help="staged path, as printed by `staging list`")
+    st.add_argument("staging_action", choices=["list", "promote", "discard", "triage"],
+                    help="what to do (triage: send the named pages live unless they need a person)")
+    st.add_argument("path", nargs="*", help="staged path, as printed by `staging list` (triage takes several)")
     st.add_argument("--vault", dest="vault", help="vault path or @name (defaults via CWD .env, then global config)")
     st.add_argument("--expect-staged", metavar="SHA", help="refuse if the staged file no longer matches this revision")
     st.add_argument("--expect-live", metavar="SHA", help="refuse if the live page no longer matches this revision")
@@ -4067,6 +4167,29 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     st.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
     st.set_defaults(func=cmd_staging)
+
+    sc = sub.add_parser("sources", help="take a source back out of the wiki, or check ingested web pages for changes")
+    sc_sub = sc.add_subparsers(dest="sources_action", required=True)
+    scr = sc_sub.add_parser(
+        "remove",
+        help="archive the pages only this source supports and drop it from the manifest; dry run unless --apply",
+    )
+    scr.add_argument("source", help="manifest key, file path, or URL of the ingested source")
+    scr.add_argument("--apply", action="store_true", help="make the change (default: only show it)")
+    scu = sc_sub.add_parser("urls", help="list ingested web addresses, oldest check first")
+    scu.add_argument("--older-than", type=int, default=30, metavar="DAYS", help="days before a page is due again (default 30)")
+    scc = sc_sub.add_parser("compare", help="diff a freshly fetched web page against the saved copy; changes no page")
+    scv = sc_sub.add_parser("save", help="keep a fetched web page in _raw/_archived/ and record it on its pages")
+    for parser_ in (scc, scv):
+        parser_.add_argument("url", help="the ingested web address")
+        parser_.add_argument("file", help="the fetched text, or - for stdin")
+    scv.add_argument("--pages", nargs="+", required=True, metavar="PAGE", help="pages built from it")
+    scv.add_argument("--with", dest="fetched_with", default="", metavar="TOOL", help="what fetched it, so the next check uses the same")
+    for parser_ in (scr, scu, scc, scv):
+        parser_.add_argument("--vault", help="vault path or @name (defaults via CWD .env, then global config)")
+        parser_.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+        parser_.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
+        parser_.set_defaults(func=cmd_sources)
 
     rx = sub.add_parser(
         "raw-expire",

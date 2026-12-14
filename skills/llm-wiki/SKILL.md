@@ -232,7 +232,7 @@ Things that are unresolved or need more sources.
 **Sources section (required, last body section).** Every wiki page ends with `## Sources`. Entries must be clickable in Obsidian:
 
 - **Local snapshot** (raw ingest, dropped PDFs/images, Web Clipper files, anything that landed in `_raw/` and was archived): `[[_raw/_archived/<filename>]]` in the body **Sources** section (body wikilinks may include `.md`). YAML `sources:` stays origin keys (`url:`, `agent:`, repo paths, …), **not** the archive path. YAML `snapshots:` is separate: after moving a file to `_raw/_archived/`, run `obsidian-wiki snapshots set <page> --archive _raw/_archived/<filename>` then `obsidian-wiki cache-update` on that **archived** path. The CLI writes a **List** of quoted wikilinks with display text, e.g. `"[[_raw/_archived/clip|clip]]"` (no `.md` in the target; `|clip` is what Properties shows). Do **not** put Markdown `[title](path)` in `snapshots:` — Properties leaves those as unclickable text. The snapshots CLI does not touch the body. Do not link the webpage recorded in clipping frontmatter — that URL is mutable origin metadata.
-- **Fetched URL** (`/ingest-url` with no saved snapshot): a markdown link to the canonical URL, and YAML `sources:` as `url:<canonical-url>`.
+- **Fetched URL** (`/ingest-url`): a markdown link to the canonical URL, and YAML `sources:` as `url:<canonical-url>`. When `obsidian-wiki sources save` kept a copy, link that copy as well.
 - Do not mix those up. A clip of a page is not an ingest-from-URL.
 
 Related wiki pages stay in **Related** / `relationships:`, not in Sources.
@@ -329,6 +329,20 @@ Example:
 - `^[...]` is footnote-adjacent in Obsidian — renders cleanly and never collides with `[[wikilinks]]`.
 - Inline (suffix) so a single bullet stays a single bullet.
 - Default = extracted means existing pages without markers stay valid.
+
+**Line citations (optional).** When the source is a text file kept in the vault, a claim can name the lines it rests on:
+
+```markdown
+- Churn fell to 2.1% after the pricing change. ^[_raw/_archived/2026-q3-review.md:42-58]
+```
+
+- Write `^[<vault path>:<line>]` or `^[<vault path>:<first>-<last>]`, after the claim. A bare file name also works when only one file under `_raw/_archived/` has it.
+- Use it for claims someone will want to check: figures, quotes, decisions, dates. Most sentences need none.
+- Read the line numbers from the archived file, after it has been moved. Frontmatter lines count. Never estimate a range.
+- Cite the narrowest range that supports the claim. An inferred claim keeps `^[inferred]`; a citation says where, not how sure.
+- PDFs, office files, images and audio have no lines. Cite the converted text if it is in the vault, otherwise leave it out.
+
+`obsidian-wiki lint` reports a citation that leads nowhere as `broken_citations`.
 
 **Frontmatter summary:** Optionally surface the rough mix at the page level so the user can scan for speculation-heavy pages without reading them:
 
@@ -659,7 +673,7 @@ The wiki is configured through environment variables (see `.env.example`). The o
 - `OBSIDIAN_LINK_FORMAT` — Internal link syntax: `wikilink` (default) or `markdown`
 - `OBSIDIAN_AUTO_SYNC` — The Claude Code hooks sync a vault that has a git remote (pull at session start, push after every turn). `off`/`0`/`false`/`no` turns that off. Default: on.
 - `WIKI_TOKEN_WARN_THRESHOLD` — Emit a warning in `wiki-status` when the full-wiki token estimate exceeds this value (default: `100000`). Set to `0` to disable. See `wiki-status` for the token footprint report.
-- `WIKI_STAGED_WRITES` — When `true`, all LLM-written pages go to `_staging/<category>/` for human review before promotion. See `wiki-setup` and `wiki-stage-commit` for details.
+- `WIKI_STAGED_WRITES` — When `true`, all LLM-written pages go to `_staging/<category>/` for human review before promotion. When `risky`, only pages with low confidence (below `WIKI_REVIEW_MIN_CONFIDENCE`, default `0.4`) or a contradiction stay there; `obsidian-wiki staging triage` decides. See `wiki-setup` and `wiki-stage-commit` for details.
 - `CODE_UNDERSTANDING_BACKEND` — how wiki-update understands a project before distilling: `auto` (CodeGraph when available, else builtin ast-extract + rg; default), `builtin`, `codegraph` (explicitly require; warn/error if unavailable), or `graphify` (read an existing `graphify-out/graph.json`; `auto` picks it after CodeGraph).
 - `CODE_UNDERSTANDING_CODEGRAPH_BIN` — optional path to the codegraph binary when it isn't on PATH. Read from the environment or global config only; a project `.env` cannot set it.
   Both resolve like `OBSIDIAN_VAULT_PATH`: a real environment variable wins (empty counts as
