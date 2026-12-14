@@ -104,14 +104,23 @@ captureButton.addEventListener("click", async () => {
 
     const filename = buildFilename(page.title || tab.title || "web-capture");
     const markdown = buildMarkdown(page, noteField.value);
-    const savedFilename = dest
-      ? await saveToHub(dest, filename, markdown)
-      : await writeMarkdown(rawDirectoryHandle, filename, markdown);
+    const size = `${page.text.length.toLocaleString()} characters${page.truncated ? " (page was longer, cut here)" : ""}`;
+    const saved = dest && await saveToHub(dest, filename, markdown);
+    const savedFilename = saved ? saved.path : await writeMarkdown(rawDirectoryHandle, filename, markdown);
 
     // The context menu follows whatever destination last worked here.
     await chrome.storage.local.set({ dest });
     noteField.value = "";
-    setStatus(`Captured ${savedFilename}`, "success");
+    if (saved) {
+      setStatus(`Saved to cloud vault “${saved.vaultName}” · ${size}. `, "success");
+      const link = document.createElement("a");
+      link.href = saved.url;
+      link.target = "_blank";
+      link.textContent = "Open note ↗";
+      statusLine.append(link);
+    } else {
+      setStatus(`Saved to local folder: ${savedFilename} · ${size}`, "success");
+    }
   } catch (error) {
     setStatus(error.message, "error");
     if (/sign in again/i.test(error.message)) showAccount();

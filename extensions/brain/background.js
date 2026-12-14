@@ -26,10 +26,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
     const filename = buildFilename(page.title || tab.title || "web-capture");
     const markdown = buildMarkdown(page, "");
-    const savedFilename = dest
-      ? await saveToHub(dest, filename, markdown)
-      : await writeMarkdown(rawDirectoryHandle, filename, markdown);
-    await flashBadge("ok", "#2e6b48", savedFilename);
+    let message;
+    if (dest) {
+      const saved = await saveToHub(dest, filename, markdown);
+      message = `Saved to cloud vault “${saved.vaultName}”: ${saved.path}`;
+    } else {
+      message = `Saved to local folder: ${await writeMarkdown(rawDirectoryHandle, filename, markdown)}`;
+    }
+    await flashBadge("ok", "#2e6b48", message);
   } catch (error) {
     // A 2-second badge is too easy to miss when the capture needs the user to act.
     if (/sign in/i.test(error.message)) await showNeedsPopup(error.message);
