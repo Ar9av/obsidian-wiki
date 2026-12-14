@@ -291,6 +291,11 @@ button:disabled {
   color: var(--success);
 }
 
+.status a {
+  color: inherit;
+  font-weight: 600;
+}
+
 .status[data-tone="error"] {
   color: var(--error);
 }

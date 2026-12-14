@@ -88,14 +88,47 @@ function extractPage() {
   const clone = document.body ? document.body.cloneNode(true) : document.documentElement.cloneNode(true);
   clone.querySelectorAll(selectorsToRemove).forEach((node) => node.remove());
 
-  const article = clone.querySelector("article, main, [role='main']") || clone;
-  const rawText = article.innerText || clone.innerText || document.body?.innerText || "";
-  const text = rawText
+  // Ad slots, e.g. <shreddit-ad-post>.
+  clone.querySelectorAll("*").forEach((node) => {
+    if (/-ads?(-|$)/.test(node.localName)) node.remove();
+  });
+
+  // A detached clone has no layout, so innerText is just textContent: source indentation survives (and
+  // renders as a code block) while <br>, paragraph and bullet breaks vanish. Put the breaks back here.
+  const texts = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode;
+    if (!node.parentElement?.closest("pre")) node.nodeValue = node.nodeValue.replace(/\s+/g, " ");
+  }
+  clone.querySelectorAll("br").forEach((node) => node.replaceWith("\n"));
+  clone.querySelectorAll("td, th").forEach((node) => node.append(" "));
+  clone.querySelectorAll("pre").forEach((node) => {
+    node.prepend("```\n");
+    node.append("\n```");
+  });
+  clone.querySelectorAll("p, div, section, article, header, ul, ol, dl, dt, dd, table, tr, pre, blockquote, figure, figcaption, details, summary, h1, h2, h3, h4, h5, h6")
+    .forEach((node) => {
+      node.before("\n\n");
+      node.after("\n\n");
+    });
+  clone.querySelectorAll("li").forEach((node) => {
+    if (!node.textContent.trim()) return;
+    node.prepend("\n\u0001"); // becomes "- " below, once the space after it is known
+    node.append("\n");
+  });
+
+  // Several articles and no <main> is a feed: keep them all, not just the first.
+  const articles = clone.querySelectorAll("article");
+  const main = clone.querySelector("main, [role='main']") || (articles.length === 1 ? articles[0] : clone);
+  const rawText = [main.textContent, clone.textContent].find((value) => value.trim()) || document.body?.innerText || "";
+  const fullText = rawText
     .replace(/\u00a0/g, " ")
     .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n (?! )/g, "\n")
+    .replace(/\u0001\s*/g, "- ")
     .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, 140000);
+    .trim();
+  const text = fullText.slice(0, 140000);
 
   const selection = String(window.getSelection?.() || "")
     .replace(/\n{3,}/g, "\n\n")
@@ -111,7 +144,8 @@ function extractPage() {
     url: location.href,
     description,
     selection,
-    text
+    text,
+    truncated: fullText.length > text.length
   };
 }
 
@@ -149,12 +183,19 @@ async function hubSignIn(code) {
   return hub;
 }
 
-/** Create one new note under _raw/. The timestamp keeps same-day recaptures apart. */
+/**
+ * Create one new note under _raw/. The timestamp keeps same-day recaptures apart.
+ * The URL names the vault, because the web app otherwise opens whichever vault was used last.
+ */
 async function saveToHub(vault, filename, markdown) {
   const { hub } = await chrome.storage.local.get("hub");
   if (!hub) throw new Error("Signed out of Obsidian Wiki. Open the extension and sign in again.");
   const time = new Date().toISOString().slice(11, 23).replace(/\D/g, "");
   const path = `_raw/${filename.replace(/\.md$/, "")}-${time}.md`;
   await hubRequest("/api/sync/note", { token: hub.token, vault, body: { path, content: markdown, base: null } });
-  return path;
+  return {
+    path,
+    vaultName: hub.vaults.find(({ id }) => id === vault)?.name || "your hosted vault",
+    url: `${HUB}/app#/page/${encodeURIComponent(path)}?vault=${encodeURIComponent(vault)}`
+  };
 }

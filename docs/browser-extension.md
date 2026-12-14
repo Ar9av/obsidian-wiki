@@ -95,7 +95,9 @@ awk -F= '/^OBSIDIAN_VAULT_PATH=/{print $2 "/_raw"; exit}' "$(git rev-parse --sho
 Then **Capture current page**, or right-click a page or selection and use the
 context menu. Each capture is written as `YYYY-MM-DD-page-title.md` with YAML
 frontmatter (title, source URL, timestamps), your optional note, any selected
-text, and the readable page text capped at 140,000 characters.
+text, and the readable page text capped at 140,000 characters. The popup then
+says which vault or folder it saved to and how many characters it kept; a capture
+to the hosted wiki also gets an **Open note** link.
 
 Captures are staged, not finished pages. Promote them with:
 
