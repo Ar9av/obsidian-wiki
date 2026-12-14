@@ -10,6 +10,9 @@ Judgment stays with the skill — whether a page *should* land, how to summarise
 it, and how to merge a ``.patch.md`` whose surrounding text has moved on.
 Promotion never rewrites a page: it is a rename, so frontmatter, body and links
 arrive exactly as they were reviewed.
+
+``WIKI_STAGED_WRITES=risky`` narrows the queue: :func:`triage` sends a page live
+unless :func:`risks` finds something a person should look at.
 """
 
 from __future__ import annotations
@@ -21,7 +24,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from obsidian_wiki.vault import iter_md_under, okignore_patterns, okignored
+from obsidian_wiki.links import strip_code
+from obsidian_wiki.vault import iter_md_under, okignore_patterns, okignored, split_frontmatter
 
 STAGING_DIR = "_staging"
 RAW_DIR = "_raw"
@@ -221,6 +225,80 @@ def promote(
         "kind": "update" if replaced else "new",
         "revision": revision(live),
     }
+
+
+#: A page resting on one forum post or unknown site scores 0.37 (llm-wiki's formula);
+#: one blog post scores 0.45. The default holds the first and lets the second through.
+REVIEW_MIN_CONFIDENCE = 0.4
+
+
+def risks(vault: Path, rel: str, *, min_confidence: float = REVIEW_MIN_CONFIDENCE) -> list[str]:
+    """Why a staged page needs a person, or ``[]`` when it can go live on its own.
+
+    Read from the page itself, so the same page always gets the same answer.
+    An update is compared with its live page: a dispute someone already accepted
+    does not hold every later edit.
+    """
+    from obsidian_wiki.lint import REQUIRED_FRONTMATTER
+    from obsidian_wiki.memory import _contradicts_targets, parse_frontmatter
+
+    vault = Path(vault)
+    staged = _staged_file(vault, rel)
+    if staged.name.endswith(PATCH_SUFFIX):
+        return ["patch: has to be merged by hand"]
+    live = resolve_in_vault(vault, _live_relative(staged.relative_to(resolve_in_vault(vault, STAGING_DIR))))
+
+    def read(path: Path) -> tuple[dict, str]:
+        if not path.is_file():
+            return {}, ""
+        front, body = split_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+        return parse_frontmatter(front), strip_code(body)
+
+    (new, new_body), (old, old_body) = read(staged), read(live)
+    found = []
+    if missing := [field for field in REQUIRED_FRONTMATTER if field not in new]:
+        found.append(f"incomplete: no {', '.join(missing)}")
+    try:
+        confidence = float(str(new.get("base_confidence", "")))
+        if not confidence >= min_confidence:  # also true for nan
+            found.append(f"low confidence: {confidence:g} is under {min_confidence:g}")
+    except ValueError:
+        found.append("low confidence: no base_confidence")
+    if added := sorted(set(_contradicts_targets(new)) - set(_contradicts_targets(old))):
+        found.append(f"contradiction: disagrees with {', '.join(added)}")
+    if new_body.count("^[ambiguous]") > old_body.count("^[ambiguous]"):
+        found.append("contradiction: adds a claim marked ^[ambiguous]")
+    if new.get("superseded_by") and not old.get("superseded_by"):
+        found.append(f"contradiction: replaced by {new['superseded_by']}")
+    if live.is_file() and live.stat().st_mtime > staged.stat().st_mtime:
+        found.append("conflict: the live page changed after this was written")
+    return found
+
+
+def triage(vault: Path, rels: list[str], *, min_confidence: float = REVIEW_MIN_CONFIDENCE) -> dict[str, Any]:
+    """Promote the named staged pages that carry no risk and leave the rest, with reasons.
+
+    Only the pages named: `_staging/` also holds drafts that are always reviewed
+    (playbook revisions) and pages a person has not got to yet.
+    """
+    vault = Path(vault).resolve()
+    result: dict[str, Any] = {"promoted": [], "held": []}
+    for staged in [_staged_file(vault, rel) for rel in rels]:  # a bad path stops before anything moves
+        path = staged.relative_to(vault).as_posix()
+        seen = revision(staged)
+        live = resolve_in_vault(vault, _live_relative(staged.relative_to(vault / STAGING_DIR)))
+        live_seen = revision(live)
+        why = risks(vault, path, min_confidence=min_confidence)
+        if not why:
+            try:
+                result["promoted"].append(promote(
+                    vault, path, expected_staged_revision=seen,
+                    expected_live_revision=live_seen, pin_live_absent=live_seen is None))
+                continue
+            except StagingConflict as exc:
+                why = [f"conflict: {exc}"]
+        result["held"].append({"staged_path": path, "why": why})
+    return result
 
 
 def discard(vault: Path, rel: str) -> dict[str, Any]:

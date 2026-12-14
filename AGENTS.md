@@ -88,6 +88,7 @@ Skills live in `skills/<name>/SKILL.md`. Match the user's intent to the right sk
 | "rebuild" / "start over" / "archive" / "restore" | `wiki-rebuild` |
 | "link my pages" / "cross-reference" / "connect my wiki" | `cross-linker` |
 | "fix my tags" / "normalize tags" / "tag audit" | `tag-taxonomy` |
+| "remove this source" / "forget what came from X" / "re-check my web sources" / "have any ingested pages changed?" | `wiki-ingest` (source upkeep) |
 | "update wiki" / "sync to wiki" / "save this to my wiki" | `wiki-update` |
 | `@work update wiki` / `wiki-query @personal ...` / `@research save this` | Any matching wiki skill + Config Resolution Protocol `@name` override |
 | "export wiki" / "export graph" / "graphml" / "neo4j" / "export to OKF" / "OKF bundle" / "open knowledge format" | `wiki-export` |

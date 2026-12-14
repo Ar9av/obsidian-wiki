@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from obsidian_wiki.staging import (
     log_decisions,
     promote,
     revision,
+    triage,
 )
 
 
@@ -225,3 +227,96 @@ def test_list_staged_does_not_follow_a_symlinked_directory(tmp_path):
         pytest.skip("symlinks unavailable on this platform")
 
     assert [Path(entry.live_path).as_posix() for entry in list_staged(vault)] == ["concepts/kept.md"]
+
+
+# --- WIKI_STAGED_WRITES=risky: only pages that need a person wait -------------
+
+GOOD = {"title": "T", "category": "concepts", "tags": "[a]", "sources": "[s]", "created": "2026-01-01",
+        "updated": "2026-01-01", "base_confidence": "0.45"}
+
+
+def draft(vault, rel, body="Fine.", **over):
+    front = {k: v for k, v in {**GOOD, **over}.items() if v is not None}
+    return write(vault, rel, "---\n" + "".join(f"{k}: {v}\n" for k, v in front.items()) + f"---\n\n{body}\n")
+
+
+CONTRADICTS = '\n  - target: "[[concepts/old]]"\n    type: contradicts'
+
+
+@pytest.mark.parametrize("body, over, why", [
+    ("Fine.", {}, None),
+    ("Use `^[ambiguous]` to mark a dispute.", {}, None),  # documentation, not a dispute
+    ("Fine.", {"base_confidence": "0.37"}, "low confidence"),
+    ("Fine.", {"base_confidence": None}, "low confidence"),
+    ("Fine.", {"base_confidence": "nan"}, "low confidence"),
+    ("Two sources differ. ^[ambiguous]", {}, "contradiction"),
+    ("Fine.", {"relationships": CONTRADICTS}, "contradiction"),
+    ("Fine.", {"superseded_by": '"[[new]]"'}, "contradiction"),
+    ("Fine.", {"sources": None}, "incomplete"),
+])
+def test_only_risky_pages_are_held(tmp_path, body, over, why):
+    draft(tmp_path, "_staging/concepts/p.md", body, **over)
+    result = triage(tmp_path, ["concepts/p.md"])
+    assert (tmp_path / "concepts/p.md").exists() is (why is None)
+    assert (tmp_path / "_staging/concepts/p.md").exists() is (why is not None)
+    if why:
+        assert result["held"][0]["why"][0].startswith(why)
+
+
+def test_an_accepted_dispute_does_not_hold_later_edits(tmp_path):
+    body = "Two sources differ. ^[ambiguous]"
+    draft(tmp_path, "concepts/p.md", body, relationships=CONTRADICTS)
+    draft(tmp_path, "_staging/concepts/p.md", body + " More.", relationships=CONTRADICTS)
+    assert len(triage(tmp_path, ["concepts/p.md"])["promoted"]) == 1
+
+
+def test_triage_touches_only_the_named_pages(tmp_path):
+    import os
+
+    draft(tmp_path, "_staging/concepts/mine.md")
+    draft(tmp_path, "_staging/skills/playbook.md")  # staged by something that is always reviewed
+    write(tmp_path, "_staging/concepts/x.patch.md", "+ a\n")
+    live = draft(tmp_path, "concepts/raced.md", "edited since")
+    stale = draft(tmp_path, "_staging/concepts/raced.md")
+    os.utime(stale, (live.stat().st_mtime - 60,) * 2)
+    result = triage(tmp_path, ["_staging/concepts/mine.md", "concepts/x.patch.md", "concepts/raced.md"])
+    assert [p["live_path"] for p in result["promoted"]] == ["concepts/mine.md"]
+    assert [h["why"][0].split(":")[0] for h in result["held"]] == ["patch", "conflict"]
+    assert "edited since" in live.read_text() and (tmp_path / "_staging/skills/playbook.md").exists()
+
+    draft(tmp_path, "_staging/concepts/ok.md")
+    with pytest.raises(StagingError):
+        triage(tmp_path, ["concepts/ok.md", "../concepts/raced.md"])
+    assert not (tmp_path / "concepts/ok.md").exists()
+
+
+def test_a_live_page_that_appears_during_triage_is_not_overwritten(tmp_path, monkeypatch):
+    from obsidian_wiki import staging
+
+    draft(tmp_path, "_staging/concepts/p.md")
+
+    def race(vault, path, **_):
+        draft(tmp_path, "concepts/p.md", "written meanwhile")
+        return []
+
+    monkeypatch.setattr(staging, "risks", race)
+    assert triage(tmp_path, ["concepts/p.md"])["held"][0]["why"][0].startswith("conflict")
+    assert "written meanwhile" in (tmp_path / "concepts/p.md").read_text()
+
+
+def test_triage_command_reads_the_floor_from_config(tmp_path):
+    from conftest import _run_cli
+
+    vault = tmp_path / "vault"
+    draft(vault, "_staging/concepts/p.md")
+    env = tmp_path / ".env"
+    run = lambda: _run_cli(tmp_path, "staging", "triage", "concepts/p.md", env_overrides={"HOME": str(tmp_path)})
+    env.write_text(f"OBSIDIAN_VAULT_PATH={vault}\nWIKI_REVIEW_MIN_CONFIDENCE=half\n")
+    assert run().returncode == 1
+    assert _run_cli(tmp_path, "staging", "list", env_overrides={"HOME": str(tmp_path)}).returncode == 0
+    env.write_text(f"OBSIDIAN_VAULT_PATH={vault}\nWIKI_REVIEW_MIN_CONFIDENCE=0.5\n")
+    assert "held" in run().stdout
+    listed = _run_cli(tmp_path, "staging", "list", "--json", env_overrides={"HOME": str(tmp_path)})
+    assert json.loads(listed.stdout)[0]["risks"][0].startswith("low confidence")
+    env.write_text(f"OBSIDIAN_VAULT_PATH={vault}\n")
+    assert "live" in run().stdout and (vault / "concepts/p.md").exists()

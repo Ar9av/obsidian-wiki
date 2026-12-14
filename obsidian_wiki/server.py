@@ -45,7 +45,7 @@ from obsidian_wiki.lint import lint_vault
 from obsidian_wiki.page_names import page_path, page_stem
 from obsidian_wiki import sync as vault_sync
 from obsidian_wiki.sync import _git
-from obsidian_wiki.vault import is_instruction_file, iter_md, iter_md_under, okignore_patterns, okignored, skipped_dir
+from obsidian_wiki.vault import iter_md, iter_md_under, okignore_patterns, okignored
 
 VAULT = Path(os.environ.get("OBSIDIAN_VAULT_PATH", "/vault")).expanduser()
 API_KEY = os.environ.get("WIKI_API_KEY", "")
@@ -125,7 +125,24 @@ def read_page(path: str) -> dict[str, Any]:
     return {"path": path, "markdown": target.read_text(encoding="utf-8")}
 
 
-_RESERVED_ROOT_FILES = frozenset({"index.md", "log.md", "hot.md"})
+MAX_BACKLINKS = 50
+
+
+def read_page_with_backlinks(path: str) -> dict[str, Any]:
+    """Read one wiki page, plus `backlinks`: the pages that link to it."""
+    from obsidian_wiki.graph_analysis import iter_pages, parse_vault_graph
+    from obsidian_wiki.links import PageIndex
+
+    page = read_page(path)
+    rel = _resolve(path).relative_to(VAULT.resolve()).as_posix()
+    rels = [p.relative_to(VAULT).as_posix() for p in iter_pages(VAULT)]
+    if rel not in rels:  # `_meta/`, `_raw/`, `index.md`: readable, but not in the graph
+        return {**page, "backlinks": []}
+    index = PageIndex(rels)
+    # ponytail: parses the whole vault per read, as search already does; cache by mtime if that gets slow.
+    outgoing, _ = parse_vault_graph(VAULT)
+    target = index.id_for(rel)
+    return {**page, "backlinks": [r for r in rels if target in outgoing.get(index.id_for(r), ())][:MAX_BACKLINKS]}
 
 
 def forget_page(path: str) -> dict[str, Any]:
@@ -135,31 +152,19 @@ def forget_page(path: str) -> dict[str, Any]:
     graph and lint skip, and which git keeps. Restore it by moving it back.
     Links to it become broken, so run `memory_sync` afterward and fix them.
     """
-    target = _resolve(path)
-    rel = target.relative_to(VAULT.resolve()).as_posix()
-    # Same notion of "a page" as the walkers: not instruction files, nothing under a hidden
-    # or skipped folder at any depth, and no `_`-prefixed folder (`_meta`, `_readouts`, ...).
-    parts = Path(rel).parts
-    if (target.suffix != ".md" or rel in _RESERVED_ROOT_FILES or is_instruction_file(Path(rel))
-            or skipped_dir(Path(rel)) or any(part.startswith("_") for part in parts)):
-        raise HTTPException(400, f"not a wiki page that can be forgotten: {path}")
-    if not target.is_file():
-        raise HTTPException(404, f"no such page: {path}")
-    day = clock.today(clock.wiki_timezone(VAULT))
-    dest = VAULT / "_archives" / "forgotten" / day / rel
-    with _VAULT_WRITE_LOCK:
-        n = 1
-        while dest.exists():  # forgotten twice in a day: keep both
-            n += 1
-            dest = dest.with_name(f"{Path(rel).stem}-{n}.md")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        target.replace(dest)
-        archived_to = dest.relative_to(VAULT).as_posix()
-        # So the vault's own log can answer "what happened to this page, and where is it now?"
-        from obsidian_wiki import memory as mem
+    from obsidian_wiki import memory as mem
+    from obsidian_wiki.sources import archive_page
 
-        mem.append_log(VAULT, "API_FORGET", {"page": rel, "archived_to": archived_to})
-    return {"forgotten": rel, "archived_to": archived_to}
+    with _VAULT_WRITE_LOCK:
+        try:
+            done = archive_page(VAULT.resolve(), path)
+        except StagingError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        # So the vault's own log can answer "what happened to this page, and where is it now?"
+        mem.append_log(VAULT, "API_FORGET", done)
+    return {"forgotten": done["page"], "archived_to": done["archived_to"]}
 
 
 def _folded(key: str, value: str) -> str:
@@ -518,7 +523,7 @@ _EDITS = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_worl
 #: (name, function, description, annotations, read-only?)
 _TOOLS = (
     ("memory_search", search, "Search the wiki. Returns ranked pages with summaries and a scope block; pass path_prefix (e.g. projects/acme) to search one folder.", _READS, True),
-    ("memory_read", read_page, "Read one wiki page as markdown, by vault-relative path.", _READS, True),
+    ("memory_read", read_page_with_backlinks, "Read one wiki page as markdown, by vault-relative path. `backlinks` lists the pages that link to it: read those next for wider context.", _READS, True),
     ("memory_write", write_page, "Write a wiki page. Use category '_raw' for a rough capture.", _OVERWRITES, False),
     ("memory_write_many", write_pages, "Write up to 50 pages in one call; all are checked first, so a bad one rejects the batch. Run memory_sync once after.", _OVERWRITES, False),
     ("memory_forget", forget_page, "Archive a wiki page (recoverable, not deleted) so it leaves search and the graph. Run memory_sync afterward.", _OVERWRITES, False),

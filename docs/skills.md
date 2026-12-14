@@ -72,7 +72,7 @@ These two build a retrieval index over your raw agent sessions. They write a sid
 | `cross-linker` | Auto-discover unlinked mentions and weave them into the graph with `[[wikilinks]]` | `/cross-linker` |
 | `tag-taxonomy` | Enforce a consistent tag vocabulary across every page | `/tag-taxonomy` |
 | `wiki-synthesize` | Discover and fill synthesis gaps across concepts | `/wiki-synthesize` |
-| `wiki-stage-commit` | Review and promote staged pages when `WIKI_STAGED_WRITES=true` | `/wiki-stage-commit` |
+| `wiki-stage-commit` | Review and promote staged pages when `WIKI_STAGED_WRITES` is `true` or `risky` | `/wiki-stage-commit` |
 | `wiki-rebuild` | Archive the vault, rebuild from scratch, or restore a previous archive | `/wiki-rebuild` |
 
 ## Seeing & moving the brain

@@ -102,7 +102,7 @@ plugin. Syncthing or any other folder sync on a bind-mounted vault works too. Le
 Set `WIKI_READ_KEY` to a second, different key and hand it to agents that should consult the vault
 but not edit it (a CI job, a shared team bot, a hosted product you're trying out):
 
-- Over **MCP** that key sees four tools: `memory_search`, `memory_read`, `memory_context_pack`
+- Over **MCP** that key sees four tools: `memory_search`, `memory_read` (which also lists the pages that link to the one it reads), `memory_context_pack`
   and `memory_recap`. The write tools are not listed at all, so the agent never plans around one it
   can't call.
 - Over **REST**, every write route answers **403**.

@@ -229,3 +229,26 @@ def test_clip_url_index_honors_okignore(tmp_path: Path) -> None:
     (tmp_path / ".okignore").write_text("_raw/_archived/private\n", encoding="utf-8")
 
     assert clip_url_index(tmp_path) == {"https://example.test/kept": ["_raw/_archived/kept.md"]}
+
+
+def test_line_citations_must_point_at_real_lines(tmp_path):
+    from obsidian_wiki.lint import lint_vault
+
+    def write(rel, text):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+
+    write("_raw/_archived/report.md", "one\ntwo\n\nfour\n")
+    write("_raw/_archived/a/same.md", "x\n")
+    write("_raw/_archived/b/same.md", "x\n")
+    write("_raw/_archived/scan.pdf", "%PDF\n")
+    (tmp_path.parent / "outside.md").write_text("secret\n")
+    good = ["_raw/_archived/report.md:1-4", "report.md:2", "_raw/report.md:4", "inferred", "see Genesis 1:3",
+            "~/notes/elsewhere.md:9", "https://example.com/a.html:80"]
+    bad = {"report.md:4-9": "past_end_of_file", "report.md:4-1": "bad_line_range", "report.md:0": "bad_line_range",
+           "report.md:2-": "bad_line_range", "report.md:3": "blank_lines", "nope.md:1": "missing_file",
+           "same.md:1": "ambiguous_file", "scan.pdf:1": "file_has_no_lines", "../outside.md:1": "missing_file"}
+    write("concepts/p.md", "---\ntitle: p\n---\n" + "".join(f"- c ^[{c}]\n" for c in [*good, *bad]) + "\n`^[code.md:1]`\n")
+    report = lint_vault(tmp_path)
+    assert {f["citation"]: f["issue"] for f in report["findings"]["broken_citations"]} == bad
+    assert report["status"] != "pass"
