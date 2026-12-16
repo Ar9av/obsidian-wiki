@@ -1583,7 +1583,15 @@ def cmd_graph_query(args: argparse.Namespace) -> int:
 
 
 def _print_json(result: dict, pretty: bool) -> None:
-    print(json.dumps(result, indent=2 if pretty else None, ensure_ascii=False))
+    indent = 2 if pretty else None
+    text = json.dumps(result, indent=indent, ensure_ascii=False)
+    try:
+        text.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
+    except (UnicodeEncodeError, LookupError):
+        # A pipe on Windows uses the ANSI codepage, and `errors="replace"` (see
+        # `_configure_console_output`) would turn every other character into "?".
+        text = json.dumps(result, indent=indent)
+    print(text)
 
 
 def cmd_decide(args: argparse.Namespace) -> int:
