@@ -716,8 +716,8 @@ def test_cli_decide_subcommands_without_opt_in():
     assert out["decision"]["reason"] == "disabled" and out["to_read"]
 
 
-def test_cli_decide_json_survives_an_ansi_codepage_pipe(tmp_path):
-    title = "JWT expiry policy 만료 정책"
+@pytest.mark.parametrize("title", ["JWT expiry policy 만료 정책", "JWT expiry policy café"])
+def test_cli_decide_json_survives_an_ansi_codepage_pipe(tmp_path, title):
     page = tmp_path / "vault" / "concepts" / "jwt.md"
     page.parent.mkdir(parents=True)
     page.write_text(f"---\ntitle: {title}\nsummary: s\ntags: [auth]\n---\n\nJWT expiry policy.\n", encoding="utf-8")
@@ -727,6 +727,7 @@ def test_cli_decide_json_survives_an_ansi_codepage_pipe(tmp_path):
     res = _cli("decide", "triage", str(source), "--vault", str(tmp_path / "vault"),
                env_extra={"PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"})
     assert res.returncode == 0, res.stderr
+    assert res.stdout.isascii()  # readable whatever encoding the reader assumes
     assert [c["title"] for c in json.loads(res.stdout)["shortlist"]] == [title]
 
 
