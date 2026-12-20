@@ -716,6 +716,21 @@ def test_cli_decide_subcommands_without_opt_in():
     assert out["decision"]["reason"] == "disabled" and out["to_read"]
 
 
+@pytest.mark.parametrize("title", ["JWT expiry policy 만료 정책", "JWT expiry policy café"])
+def test_cli_decide_json_survives_an_ansi_codepage_pipe(tmp_path, title):
+    page = tmp_path / "vault" / "concepts" / "jwt.md"
+    page.parent.mkdir(parents=True)
+    page.write_text(f"---\ntitle: {title}\nsummary: s\ntags: [auth]\n---\n\nJWT expiry policy.\n", encoding="utf-8")
+    source = tmp_path / "src.md"
+    source.write_text("JWT expiry policy token expiry policy\n", encoding="utf-8")
+    # Windows hands a pipe the ANSI codepage; force it so Linux CI takes the same path.
+    res = _cli("decide", "triage", str(source), "--vault", str(tmp_path / "vault"),
+               env_extra={"PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"})
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.isascii()  # readable whatever encoding the reader assumes
+    assert [c["title"] for c in json.loads(res.stdout)["shortlist"]] == [title]
+
+
 def test_benchmark_runs_offline_with_the_mock():
     res = subprocess.run([sys.executable, str(ROOT / "tools" / "bench_decisions.py"), "--json"],
                          capture_output=True, text=True, cwd=str(ROOT),
