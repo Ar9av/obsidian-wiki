@@ -6,6 +6,8 @@ by calling `claude -p` as a subprocess (same auth pattern as run_eval.py —
 uses the session's Claude Code auth, no separate ANTHROPIC_API_KEY needed).
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -37,6 +39,10 @@ def _call_claude(prompt: str, model: str | None, timeout: int = 300) -> str:
         input=prompt,
         capture_output=True,
         text=True,
+        # claude -p reads and writes UTF-8; text=True alone would use the locale
+        # codec (cp1252 on Western Windows).
+        encoding="utf-8",
+        errors="replace",
         env=env,
         timeout=timeout,
     )
