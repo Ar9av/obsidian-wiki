@@ -5,8 +5,12 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import os
+import socket
+import ssl
 import sys
 import tempfile
+import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock
@@ -34,6 +38,7 @@ def run_sources(*args):
 
 def test_explicit_route_precedes_default_and_cleans_up_on_exit():
     assert REFERENCE_TEXT.index(ROUTE) < REFERENCE_TEXT.index(PREFLIGHT)
+    assert "python3 - 'https://example.com'" in SECTION
     assert "skip Steps U0.5 and U1" in SECTION
     assert "ask before using the normal fetch path" in SECTION
     assert "duplicate detection" in SECTION and "canceled or abandoned ingest" in SECTION
@@ -42,18 +47,95 @@ def test_explicit_route_precedes_default_and_cleans_up_on_exit():
 
 
 @pytest.fixture
-def run_recipe(monkeypatch, tmp_path):
+def recipe(monkeypatch, tmp_path):
+    for key in tuple(os.environ):
+        if key.lower().endswith("_proxy") or key == "REQUEST_METHOD":
+            monkeypatch.delenv(key)
+    monkeypatch.setattr(urllib.request, "getproxies", urllib.request.getproxies_environment)
+    monkeypatch.setattr(urllib.request, "proxy_bypass", urllib.request.proxy_bypass_environment)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    def run(url=URL):
+        monkeypatch.setattr(sys, "argv", ["-", url])
+        exec(compile(COMMAND, str(REFERENCE), "exec"), {})
+
+    return run
+
+
+@pytest.fixture
+def run_recipe(monkeypatch, recipe):
     conn = Mock()
     connect = Mock(return_value=conn)
     monkeypatch.setattr(http.client, "HTTPSConnection", connect)
 
     def run(status=200, payload=None, url=URL):
         conn.getresponse.return_value = Mock(status=status, read=io.BytesIO(payload or b"").read)
-        monkeypatch.setattr(sys, "argv", ["-", url])
-        exec(compile(COMMAND, str(REFERENCE), "exec"), {})
+        recipe(url)
 
     return run, connect, conn
+
+
+@pytest.mark.parametrize("proxies,expected_proxy", [
+    ({"HTTPS_PROXY": "http://secure-proxy.example:8181", "HTTP_PROXY": "http://other.example"},
+     ("secure-proxy.example", 8181)),
+    ({"HTTP_PROXY": "fallback.example:8182"}, ("fallback.example", 8182)),
+    ({"HTTPS_PROXY": "http://proxy.example", "NO_PROXY": "api.context.dev"}, None),
+    ({"HTTPS_PROXY": "http://proxy.example", "NO_PROXY": "api.context.dev:443"}, None),
+])
+def test_proxy_precedence_and_bypass(run_recipe, monkeypatch, proxies, expected_proxy):
+    run, connect, conn = run_recipe
+    for key, value in proxies.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(SystemExit, match="HTTP 429"):
+        run(status=429)
+    if expected_proxy:
+        connect.assert_called_once_with(*expected_proxy, timeout=30)
+        conn.set_tunnel.assert_called_once_with("api.context.dev", 443)
+    else:
+        connect.assert_called_once_with("api.context.dev", timeout=30)
+        conn.set_tunnel.assert_not_called()
+
+
+@pytest.mark.parametrize("proxy", [
+    "http://fixture-user:fixture-password@proxy.example:8181",
+    "https://proxy.example:8181",
+    "http://proxy.example:8181/path",
+    "http://proxy.example:8181?x=1",
+])
+def test_unsupported_proxy_fails_without_contacting_any_host(run_recipe, monkeypatch, proxy):
+    run, connect, _ = run_recipe
+    monkeypatch.setenv("HTTPS_PROXY", proxy)
+    monkeypatch.setenv("HTTP_PROXY", "http://fallback.example")
+    with pytest.raises(SystemExit, match="HTTP CONNECT proxy without credentials") as error:
+        run()
+    assert proxy not in str(error.value)
+    connect.assert_not_called()
+
+
+def test_connect_exposes_only_tunnel_destination_and_does_not_follow_redirect(recipe, monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:8181")
+    proxy_socket = Mock()
+    proxy_socket.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+    tls_socket = Mock()
+    tls_socket.makefile.return_value = io.BytesIO(
+        b"HTTP/1.1 302 Found\r\nLocation: https://other.example/\r\nContent-Length: 0\r\n\r\n"
+    )
+    connect = Mock(return_value=proxy_socket)
+    context = Mock()
+    context.wrap_socket.return_value = tls_socket
+    monkeypatch.setattr(socket, "create_connection", connect)
+    monkeypatch.setattr(ssl, "_create_default_https_context", Mock(return_value=context))
+
+    with pytest.raises(SystemExit, match="HTTP 302"):
+        recipe()
+    assert connect.call_count == 1 and connect.call_args.args[0] == ("proxy.example", 8181)
+    context.wrap_socket.assert_called_once_with(proxy_socket, server_hostname="api.context.dev")
+    tunnel = b"".join(call.args[0] for call in proxy_socket.sendall.call_args_list)
+    request = b"".join(call.args[0] for call in tls_socket.sendall.call_args_list)
+    assert tunnel.startswith(b"CONNECT api.context.dev:443 HTTP/1.")
+    assert b"/v1/web/scrape" not in tunnel and PUBLIC_URL.encode() not in tunnel
+    assert request.startswith(b"POST /v1/web/scrape HTTP/1.") and PUBLIC_URL.encode() in request
+    assert b"authorization:" not in (request + tunnel).lower()
 
 
 def test_explicit_read_saves_markdown_and_records_its_provider(run_recipe, tmp_path, capsys):

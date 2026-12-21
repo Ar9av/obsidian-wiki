@@ -46,12 +46,16 @@ because queries can carry secrets. Do not send intranet URLs, signed or credenti
 carrying private data. This is a [keyless, rate-limited read](https://docs.context.dev/keyless) for an
 interactive session, not a default fallback or a route for batch jobs. It reads no keys or wiki settings.
 
+The command honors `HTTPS_PROXY` (or `HTTP_PROXY` if unset) and `NO_PROXY` for `api.context.dev`.
+It supports HTTP CONNECT proxies without credentials and sends the scrape request through TLS.
+An unsupported proxy stops the read rather than falling back to a direct connection.
+
 Pass the URL as one argument, not as executable shell text. The example uses a single-quoted
 literal; if the URL is already in a Bash variable, pass `"$url"` rather than interpolating the URL
 into a command or a heredoc. The command prints a temporary Markdown file path only on success.
 
 ```bash
-python - 'https://example.com' <<'PY'
+python3 - 'https://example.com' <<'PY'
 import http.client
 import json
 import re
@@ -59,6 +63,7 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import getproxies, proxy_bypass
 
 url = sys.argv[1].partition("#")[0]
 if "?" in url:
@@ -73,7 +78,25 @@ if (parts.scheme not in ("http", "https") or parts.username is not None
         or host.endswith((".local", ".localhost", ".internal"))):
     raise SystemExit("Expected a public HTTP(S) URL without credentials.")
 
-conn = http.client.HTTPSConnection("api.context.dev", timeout=30)
+api_host = "api.context.dev"
+proxies = getproxies()
+proxy_url = proxies.get("https") or proxies.get("http")
+if proxy_url and not (proxy_bypass(api_host) or proxy_bypass(f"{api_host}:443")):
+    if "://" not in proxy_url:
+        proxy_url = "http://" + proxy_url
+    try:
+        proxy = urlsplit(proxy_url)
+        proxy_port = proxy.port or 80
+    except ValueError:
+        raise SystemExit("Invalid Context.dev proxy address.") from None
+    if (proxy.scheme != "http"
+            or not re.fullmatch(r"(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::[0-9]+)?", proxy.netloc)
+            or proxy.path not in ("", "/") or "?" in proxy_url or "#" in proxy_url):
+        raise SystemExit("Context.dev requires an HTTP CONNECT proxy without credentials.")
+    conn = http.client.HTTPSConnection(proxy.hostname, proxy_port, timeout=30)
+    conn.set_tunnel(api_host, 443)
+else:
+    conn = http.client.HTTPSConnection(api_host, timeout=30)
 try:
     conn.request("POST", "/v1/web/scrape", json.dumps({"url": url, "formats": {"markdown": True}}),
                  {"Content-Type": "application/json"})
