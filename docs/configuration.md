@@ -153,6 +153,8 @@ Install: clone [PageIndex](https://github.com/VectifyAI/PageIndex), create a ven
 
 When the `firecrawl` CLI isn't installed, `/ingest-url` falls back to [Jina Reader](https://jina.ai/reader) for PDFs and JavaScript-rendered pages. It works without a key at a low rate limit. See `skills/wiki-ingest/references/url-sources.md`.
 
+For one public page, you can explicitly request [Context.dev Markdown extraction](../skills/wiki-ingest/references/url-sources.md#optional-route-read-with-contextdev). It does not need configuration or change the default fallback order.
+
 | Variable | What it does | Default |
 |---|---|---|
 | `JINA_API_KEY` | Raises the Jina Reader rate limit | *(empty, keyless)* |
