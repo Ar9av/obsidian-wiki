@@ -349,12 +349,12 @@ git remote add origin https://github.com/you/my-wiki.git
 
 ### Syncing with the hosted workspace (optional)
 
-The hosted workspace at [obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) can be the hub instead of a Git remote: your computers, agents over MCP and the browser all edit one vault. Its sync script (`obsidian-wiki-sync.py`, downloaded from **Sync & API keys** in the workspace) syncs a local vault, an `@name` vault or a Git URL with it. A computer gets in one of two ways:
+The hosted workspace at [obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) can be the hub instead of a Git remote: your computers, agents over MCP and the browser all edit one vault. Its sync script (`obsidian-wiki-sync.py`, downloaded from **Connect an agent** in the workspace) syncs a local vault, an `@name` vault or a Git URL with it. A computer gets in one of two ways:
 
 | Way | Use it for | How |
 |---|---|---|
 | Sign-in code | Your own laptop or desktop | `python3 obsidian-wiki-sync.py --login` opens the workspace; choose what the computer may reach and type the 8-character code. It works once and expires in 3 minutes. |
-| Access token (API key) | Servers, CI, scripts | Create it under **Sync & API keys**. It is shown once and lasts until you revoke it. |
+| Access token (API key) | Servers, CI, scripts | Create it under **Connect an agent**. It is shown once and lasts until you revoke it. |
 
 The script reads these keys from the environment first, then from the global obsidian-wiki config (`~/.config/obsidian-wiki/config`, or `~/.obsidian-wiki/config` on older installs), so an open-source setup can keep them next to `OBSIDIAN_VAULT_PATH`:
 
@@ -365,7 +365,7 @@ The script reads these keys from the environment first, then from the global obs
 
 **Letting an agent do it.** **Copy instructions for agents** in the workspace gives a prompt for Claude Code, Codex or Cursor. The agent downloads the script, signs in, previews and syncs after you confirm. Give it a sign-in code in the chat (it is single use and expires in 3 minutes) and it runs `obsidian-wiki-sync.py --code XXXX-XXXX`. Never paste an access token into a chat: put it in the environment or the config file yourself. `--code` refuses tokens so they stay out of shell history.
 
-Each computer can be limited to download-only, or to some notes and folders; change that later on the Sync page. Full guide: [Open your wiki in Obsidian](https://obsidian-wiki.prismor.dev/docs/obsidian).
+Each computer can be limited to download-only, or to some notes and folders; change that later under **Connect an agent**. Full guide: [Open your wiki in Obsidian](https://obsidian-wiki.prismor.dev/docs/obsidian).
 
 ## Visibility tags (optional)
 
