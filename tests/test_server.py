@@ -184,6 +184,29 @@ def test_status_reads_every_manifest_container_shape(client, tmp_path):
     assert by_id["r1"]["type"] == "wiki-research"
 
 
+def test_status_ignores_count_only_manifest_fields(client, tmp_path):
+    _page(tmp_path, "concepts/a.md")
+    manifest = {
+        "sources": {
+            "legacy.md": {"pages_created": 3},
+            "mixed.md": {
+                "pages_produced": ["concepts/a.md", "concepts/gone.md"],
+                "pages_created": 2,
+                "pages_in_vault": None,
+            },
+        },
+    }
+    (tmp_path / ".manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    response = client.get("/v1/status")
+    assert response.status_code == 200
+    by_id = {source["source_id"]: source for source in response.json()["sources"]}
+    assert by_id["legacy.md"]["pages_produced"] == 0
+    assert by_id["legacy.md"]["missing_pages"] == []
+    assert by_id["mixed.md"]["pages_produced"] == 2
+    assert by_id["mixed.md"]["missing_pages"] == ["concepts/gone.md"]
+
+
 def test_staging_diffs_new_and_updated_pages(client, tmp_path):
     _page(tmp_path, "concepts/live.md", "old\n")
     _page(tmp_path, "_staging/concepts/live.md", "new\n")

@@ -928,9 +928,12 @@ def status() -> dict[str, Any]:
         last_ingest = manifest.get("last_ingest")
         for container in _MANIFEST_CONTAINERS:
             for key, entry in _iter_entries(manifest.get(container)):
-                produced = [
-                    rel for field in _MANIFEST_PAGE_KEYS for rel in entry.get(field, [])
-                ]
+                produced: list[str] = []
+                for field in _MANIFEST_PAGE_KEYS:
+                    paths = entry.get(field)
+                    # Older manifests store counts where newer ones store paths.
+                    if isinstance(paths, list):
+                        produced.extend(rel for rel in paths if isinstance(rel, str) and rel)
                 sources.append({
                     "source_id": entry.get("source_id") or entry.get("session_id") or key or "",
                     "container": container,
