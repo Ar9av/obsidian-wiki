@@ -378,6 +378,16 @@ def test_folder_hub_title_falls_back_to_the_folder_name(vault: Path) -> None:
     assert "[[projects/beta-tool/index|Beta Tool]]" in projects
 
 
+def test_folder_hub_normalizes_underscored_folder_name(vault: Path) -> None:
+    hub = vault / "projects/_sources/index.md"
+    hub.parent.mkdir(parents=True)
+    hub.write_text("Just a list of links.\n", encoding="utf-8")
+    _enable_hubs(vault)
+    mem.rebuild_index(vault)
+    projects = (vault / "projects/index.md").read_text(encoding="utf-8")
+    assert "[[projects/_sources/index|Sources]]" in projects
+
+
 def test_a_hand_written_folder_index_is_left_alone(vault: Path) -> None:
     hub = vault / "concepts/index.md"
     hub.write_text("# My concepts\n\nCurated by hand.\n", encoding="utf-8")

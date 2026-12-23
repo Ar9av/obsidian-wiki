@@ -591,7 +591,7 @@ def _hub_page(vault: Path, page: PageInfo, count: int) -> PageInfo:
         body = split_frontmatter((vault / page.path).read_text(encoding="utf-8", errors="replace"))[1]
         heading = _H1_RE.search(body)
         folder = PurePosixPath(page.path).parent.name
-        title = heading.group(1) if heading else folder.replace("-", " ").replace("_", " ").title()
+        title = heading.group(1) if heading else _heading_for(folder)
     return replace(page, title=title)
 
 
