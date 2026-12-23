@@ -482,6 +482,9 @@ def test_inbox_writes_into_raw_and_stays_inside_it(client, tmp_path):
     assert up["path"].startswith("_raw/") and (tmp_path / up["path"]).read_bytes() == b"%PDF"
     assert len(client.get("/v1/inbox").json()["items"]) == 3
     assert client.get("/v1/status").json()["raw_files"] == 3  # the PDF counts, unlike raw_count
+    (tmp_path / "_raw" / "rejected-concepts-x.md").write_text("turned down in review", encoding="utf-8")
+    assert client.get("/v1/status").json()["raw_files"] == 3  # listed, but not waiting for an ingest
+    assert client.post("/v1/inbox/remove", json={"name": "rejected-concepts-x.md"}).status_code == 200
     assert client.post("/v1/inbox/remove", json={"name": "../log.md"}).status_code == 404
     assert client.post("/v1/inbox/remove", json={"name": up["name"]}).status_code == 200
     assert not (tmp_path / up["path"]).exists()

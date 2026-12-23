@@ -40,7 +40,7 @@ from obsidian_wiki import clock
 from obsidian_wiki.cache import _iter_entries
 from obsidian_wiki.context_pack import ContextError, build_context_pack
 from obsidian_wiki.graphrag import query as graph_query
-from obsidian_wiki.staging import StagingError, list_staged, resolve_in_vault
+from obsidian_wiki.staging import StagingError, is_rejected, list_staged, resolve_in_vault
 from obsidian_wiki.lint import lint_vault
 from obsidian_wiki.page_names import page_path, page_stem
 from obsidian_wiki import sync as vault_sync
@@ -952,8 +952,9 @@ def status() -> dict[str, Any]:
         "pages": len(pages),
         "categories": dict(sorted(categories.items())),
         "raw_count": _count_md("_raw"),
-        # Every top-level file the next ingest will see, not just markdown: a dropped PDF counts.
-        "raw_files": len(ui_tools.list_inbox(VAULT)),
+        # Every top-level file the next ingest will take, not just markdown: a dropped PDF counts,
+        # a page a reviewer rejected does not.
+        "raw_files": sum(not is_rejected(item["name"]) for item in ui_tools.list_inbox(VAULT)),
         "staging_count": _count_md("_staging"),
         "last_ingest": last_ingest,
         "sources": sources,

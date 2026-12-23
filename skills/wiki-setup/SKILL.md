@@ -74,7 +74,7 @@ If `.env` doesn't exist, create it from `.env.example`. Ask the user for:
 6. **Enable staged writes?** → `WIKI_STAGED_WRITES`
    - Default: unset / `false` (pages written directly to their final location)
    - Set to `true` for team wikis, high-stakes domains, or any vault where the human wants final say on every LLM-written page
-   - Set to `risky` to review only pages with low confidence or a contradiction; the rest go live
+   - Set to `risky` to review only pages with low confidence, a contradiction or lost content; the rest go live
    - When enabled: all new/updated pages land in `_staging/` first; run `/wiki-stage-commit` to review and promote them
    - `wiki-status` shows a "Staged writes pending" count when files are waiting
 

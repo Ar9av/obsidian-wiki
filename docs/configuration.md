@@ -113,7 +113,7 @@ See [Memory Surface](memory.md#session-lifecycle) for what the recap contains an
 
 | Variable | What it does | Default |
 |---|---|---|
-| `WIKI_STAGED_WRITES` | When `true`, LLM-written pages land in `_staging/` for human review instead of the live vault. Promote them with `/wiki-stage-commit`. When `risky`, only pages that need a person wait there (low confidence, a contradiction, missing frontmatter) and the rest go live | *(unset — direct writes)* |
+| `WIKI_STAGED_WRITES` | When `true`, LLM-written pages land in `_staging/` for human review instead of the live vault. Promote them with `/wiki-stage-commit`. When `risky`, only pages that need a person wait there (low confidence, a contradiction, lost content, missing frontmatter) and the rest go live | *(unset — direct writes)* |
 | `WIKI_REVIEW_MIN_CONFIDENCE` | With `WIKI_STAGED_WRITES=risky`, hold pages whose `base_confidence` is below this number (0 to 1). One forum post or unknown site scores 0.37 and one blog post 0.45, so `0.5` also holds pages built from a single blog post | `0.4` |
 | `OBSIDIAN_TRUST_STRICT` | When `1`, `obsidian-wiki lint` treats missing trust fields, ledger errors, stale reviews, and score mismatches as failures rather than warnings. Same as `lint --strict-trust` | *(unset)* |
 | `OBSIDIAN_ALLOWED_LIFECYCLES` | Comma-separated lifecycle extensions for this resolved vault | *(framework defaults only)* |
@@ -277,6 +277,8 @@ To run it on a schedule, add a cron line (set `RAW_EXPIRE_DELETE=1` to delete ra
 ```
 
 ### Promotion stays manual
+
+Pages you reject in review come back as `_raw/rejected-*.md`. Ingest skips them unless you name the file; rename it to put it back in the queue.
 
 Nothing promotes `_raw/` notes on its own. They reach the wiki only when you ask (`/wiki-ingest promote my raw pages`, or name a task folder). Expiry is the other way out: a note that was never promoted by its date is archived or deleted, not ingested.
 

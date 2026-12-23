@@ -492,7 +492,7 @@ def _litellm_cost(litellm: Any, response: Any) -> float | None:
 # --- agent jobs ---------------------------------------------------------------------
 
 AGENT_TASKS: dict[str, tuple[str, str]] = {
-    "ingest": ("Ingest _raw/", "/wiki-ingest Raw mode: process every file at the top level of _raw/."),
+    "ingest": ("Ingest _raw/", "/wiki-ingest Raw mode: process every file at the top level of _raw/ except rejected-*.md, which a reviewer turned down."),
     "lint": ("Lint and fix", "/wiki-lint Fix what is safe to fix automatically; report the rest."),
     "cross-link": ("Cross-link pages", "/cross-linker Add missing links between related pages."),
     "synthesize": ("Find connections", "/wiki-synthesize"),

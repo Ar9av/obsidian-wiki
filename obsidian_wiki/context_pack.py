@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
+from obsidian_wiki.temporal import is_current, superseded_target
 from obsidian_wiki.vault import BLOCK_SCALAR_RE, iter_md, split_frontmatter
 
 
@@ -387,7 +388,7 @@ def _page_block(page: PageRecord, content: str) -> str:
     if page.valid_from or page.valid_until:
         # Event time, so a reader can tell a historical claim from a current one.
         metadata.append(f"Valid: {page.valid_from or '?'} – {page.valid_until or 'present'}")
-    if page.superseded_by:
+    if superseded_target(page.superseded_by):
         metadata.append(f"Superseded by: {page.superseded_by}")
     if page.lifecycle:
         metadata.append(f"Lifecycle: {page.lifecycle}")
@@ -550,6 +551,9 @@ def recall_brief(
         return ""
     scored = []
     for page in load_pages(vault):
+        # Stated as fact with no room for a caveat, so only pages that still hold.
+        if superseded_target(page.superseded_by) or not is_current(vars(page)):
+            continue
         title = _words(page.title) | _words(" ".join(page.aliases))
         tags, summary = _words(" ".join(page.tags)), _words(page.summary)
         hits = [

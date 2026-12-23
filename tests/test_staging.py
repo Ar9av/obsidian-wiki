@@ -11,6 +11,7 @@ from obsidian_wiki.staging import (
     StagingConflict,
     StagingError,
     discard,
+    is_rejected,
     list_staged,
     log_decisions,
     promote,
@@ -141,6 +142,8 @@ def test_matching_revisions_promote_normally(vault):
 def test_discard_moves_the_file_to_raw(vault):
     result = discard(vault, "concepts/fresh.md")
     assert result["raw_path"] == "_raw/rejected-concepts-fresh.md"
+    assert is_rejected(Path(result["raw_path"]).name) and not is_rejected("2026-12-22-draft.md")
+    assert not is_rejected("rejected-claims.pdf")  # a dropped file, not a page from review
     assert "brand new" in (vault / result["raw_path"]).read_text(encoding="utf-8")
     assert not (vault / "_staging/concepts/fresh.md").exists()
 
@@ -253,6 +256,7 @@ CONTRADICTS = '\n  - target: "[[concepts/old]]"\n    type: contradicts'
     ("Fine.", {"relationships": CONTRADICTS}, "contradiction"),
     ("Fine.", {"superseded_by": '"[[new]]"'}, "contradiction"),
     ("Fine.", {"sources": None}, "incomplete"),
+    ("Fine.", {"superseded_by": "null"}, None),  # what the _raw/ template writes
 ])
 def test_only_risky_pages_are_held(tmp_path, body, over, why):
     draft(tmp_path, "_staging/concepts/p.md", body, **over)
@@ -268,6 +272,44 @@ def test_an_accepted_dispute_does_not_hold_later_edits(tmp_path):
     draft(tmp_path, "concepts/p.md", body, relationships=CONTRADICTS)
     draft(tmp_path, "_staging/concepts/p.md", body + " More.", relationships=CONTRADICTS)
     assert len(triage(tmp_path, ["concepts/p.md"])["promoted"]) == 1
+
+
+LONG = "Intro.\n\n## Setup\n\n" + "word " * 100 + "\n\n```sh\n" + "run it\n" * 60 + "```\n\n## Usage\n\nMore."
+
+
+@pytest.mark.parametrize("update, why", [
+    (LONG + " One more fact.", None),
+    (LONG.replace("## Setup", "##  setup ##"), None),
+    ("Intro.\n\n## Setup\n\n## Usage\n\nMore.", "content loss: 25 of 733 "),
+    (LONG.replace("run it\n", ""), "content loss: "),  # only the code went
+    (LONG.replace("## Usage\n\n", ""), "content loss: no longer has “Usage”"),
+    (LONG.replace("## Usage", "## `usage`"), "content loss: no longer has “Usage”"),
+])
+def test_an_update_that_drops_content_is_held(tmp_path, update, why):
+    draft(tmp_path, "concepts/p.md", LONG)
+    draft(tmp_path, "_staging/concepts/p.md", update)
+    held = triage(tmp_path, ["concepts/p.md"])["held"]
+    assert bool(held) is (why is not None)
+    if why:
+        assert held[0]["why"][0].startswith(why)
+
+
+def test_a_gutted_page_is_held_in_a_language_without_spaces(tmp_path):
+    draft(tmp_path, "concepts/p.md", "## 說明\n\n" + "這段文字記錄了一個重要的決定。" * 50)
+    draft(tmp_path, "_staging/concepts/p.md", "## 說明\n\n這段文字記錄了一個重要的決定。")
+    assert "content loss" in triage(tmp_path, ["concepts/p.md"])["held"][0]["why"][0]
+
+
+def test_dropping_a_section_named_in_code_is_held(tmp_path):
+    draft(tmp_path, "concepts/p.md", "Intro.\n\n## `recall`\n\nOne.")
+    draft(tmp_path, "_staging/concepts/p.md", "Intro.\n\nOne.")
+    assert triage(tmp_path, ["concepts/p.md"])["held"][0]["why"] == ["content loss: no longer has “`recall`”"]
+
+
+def test_trimming_a_short_page_is_not_content_loss(tmp_path):
+    draft(tmp_path, "concepts/p.md", "One two three four five six.")
+    draft(tmp_path, "_staging/concepts/p.md", "One two.")
+    assert triage(tmp_path, ["concepts/p.md"])["held"] == []
 
 
 def test_triage_touches_only_the_named_pages(tmp_path):
