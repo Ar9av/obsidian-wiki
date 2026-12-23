@@ -319,11 +319,12 @@ def save_url(vault: Path, url: str, fetched: str, pages: list[str], *, fetched_w
             else:
                 sources[f"url:{url}"] = entry
         now = datetime.now(timezone.utc).isoformat()
+        listed = entry.get("pages_produced")  # a bare count in older manifests
         entry.update(
             source_url=url, last_ingested=now, last_checked=now,
             content_hash=_format_hash(entry.get("content_hash"), hashlib.sha256(dest.read_bytes()).hexdigest()),
             snapshots=[*(entry.get("snapshots") or []), copy],
-            pages_produced=sorted({*(entry.get("pages_produced") or []), *rels}))
+            pages_produced=sorted({*(listed if isinstance(listed, list) else ()), *rels}))
         if fetched_with:
             entry["fetched_with"] = fetched_with
         _write_manifest(vault, manifest)

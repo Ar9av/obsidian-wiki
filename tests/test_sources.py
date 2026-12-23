@@ -214,3 +214,12 @@ def test_cli_web_commands(tmp_path):
     assert "unchanged" in run("compare", URL, "f.txt").stdout
     assert "0 of 1" in run("urls").stdout
     assert run("compare", URL, "missing.txt").returncode == 1
+
+
+def test_saving_a_url_replaces_a_count_only_page_field(tmp_path):
+    page(tmp_path, "misc/post.md", f'["{URL}"]')
+    legacy = {"sources": {f"url:{URL}": {"source_url": URL, "pages_produced": 3}}}
+    (tmp_path / ".manifest.json").write_text(json.dumps(legacy))
+    save_url(tmp_path, URL, TEXT, ["misc/post.md"])
+    [entry] = json.loads((tmp_path / ".manifest.json").read_text())["sources"].values()
+    assert entry["pages_produced"] == ["misc/post.md"]
