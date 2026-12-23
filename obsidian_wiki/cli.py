@@ -727,8 +727,26 @@ def _refresh_installed_skills() -> int:
     return refreshed
 
 
+def _other_install() -> str:
+    """The copy of obsidian-wiki that set up the skills, when it isn't the running one.
+
+    Empty when the running copy may refresh them: it is the same install (an
+    in-place upgrade), or the recorded one is unset or gone, so there is nothing
+    left to take over. A PR checkout, a scratch copy or a second install must not
+    repoint the user's skill links just because its version differs.
+    """
+    configured = _read_config_value("OBSIDIAN_WIKI_REPO")
+    recorded = Path(configured).expanduser() / "skills"
+    if not configured or not recorded.is_absolute():
+        return ""
+    try:
+        return "" if not recorded.is_dir() or recorded.samefile(skills_dir()) else configured
+    except OSError:  # there but unreadable: not ours to replace
+        return configured
+
+
 def _check_stale() -> None:
-    """Warn if the installed version doesn't match when setup last ran, or if skills are missing."""
+    """Refresh the skills after an upgrade; warn if they are missing or belong to another copy."""
     if not GLOBAL_CONFIG.is_file():
         print(
             f"⚠️  obsidian-wiki {__version__} is installed but setup has never been run.\n"
@@ -739,6 +757,13 @@ def _check_stale() -> None:
 
     setup_version = _read_config_value("OBSIDIAN_WIKI_VERSION")
     if setup_version and setup_version != __version__:
+        if other := _other_install():
+            print(
+                f"⚠️  your skills come from another copy of obsidian-wiki ({setup_version} in {other}).\n"
+                f"   This copy ({__version__}) left them alone. To switch to it, run `setup` with this copy.",
+                file=sys.stderr,
+            )
+            return
         try:
             # Everything here goes to stderr: the command that triggered the
             # check may be printing JSON on stdout.

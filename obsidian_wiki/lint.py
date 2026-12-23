@@ -25,6 +25,7 @@ from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
 from obsidian_wiki.vault import iter_instruction_files, iter_md, okignore_patterns, okignored, split_frontmatter
 from obsidian_wiki.temporal import (
     SUPERSEDED_FIELD,
+    YAML_NULLS,
     superseded_target,
     validity_window,
 )
@@ -709,7 +710,7 @@ def lint_vault(
         except ValueError as exc:
             temporal_errors.append({"page": page["path"], "issue": str(exc)})
         raw_successor = page["values"].get(SUPERSEDED_FIELD, "")
-        if not raw_successor:
+        if not raw_successor or str(raw_successor).strip().lower() in YAML_NULLS:
             continue
         successor = _slug(superseded_target(raw_successor))
         resolved_successor = page_index.resolve(successor, page["path"]) if successor else None

@@ -51,6 +51,19 @@ def test_generic_prompts_and_single_word_overlaps_abstain(vault: Path) -> None:
     assert recall_brief(vault, "") == ""
 
 
+@pytest.mark.parametrize("field, recalled", [
+    ('superseded_by: "[[token-bucket]]"', False),
+    ("valid_until: 2020-01-01", False),
+    ("valid_from: 2999-01-01", False),
+    ("superseded_by: null", True),  # the _raw/ template's way of saying "nothing"
+    ("valid_until: soon", True),  # a typo is lint's to report, not a reason to go quiet
+])
+def test_pages_that_no_longer_hold_are_not_recalled(vault: Path, field: str, recalled: bool) -> None:
+    page = vault / "concepts/rate-limiting.md"
+    page.write_text(page.read_text(encoding="utf-8").replace("tags:", f"{field}\ntags:", 1), encoding="utf-8")
+    assert bool(recall_brief(vault, "how should we do rate limiting on the api?")) is recalled
+
+
 def test_the_brief_respects_its_note_and_character_caps(vault: Path) -> None:
     for index in range(10):
         _note(vault, f"concepts/limits-{index}.md", f"Rate limiting {index}", "Rate limiting notes " + "x" * 300)

@@ -28,7 +28,7 @@ uv tool install obsidian-wiki     # or: uv pip install obsidian-wiki
 pipx install obsidian-wiki
 ```
 
-Upgrades are `uv tool upgrade obsidian-wiki` / `pipx upgrade obsidian-wiki`. The next `obsidian-wiki` command refreshes the skills in every agent that setup already installed into, so new skills appear without re-running setup. The CLI and the SessionStart hook print a one-line notice when a newer release is on PyPI (checked at most once a day; set `OBSIDIAN_WIKI_NO_UPDATE_CHECK=1` to turn it off).
+Upgrades are `uv tool upgrade obsidian-wiki` / `pipx upgrade obsidian-wiki`. The next `obsidian-wiki` command refreshes the skills in every agent that setup already installed into, so new skills appear without re-running setup. If you switch to a different install (say, from pip to pipx) and keep the old one, run `obsidian-wiki setup` once from the new one. The CLI and the SessionStart hook print a one-line notice when a newer release is on PyPI (checked at most once a day; set `OBSIDIAN_WIKI_NO_UPDATE_CHECK=1` to turn it off).
 
 > **Don't use `uvx obsidian-wiki setup`.** `uvx` runs from a throwaway environment, and setup symlinks skills *into the installed package*. When the environment is discarded, every skill link in `~/.claude/skills/`, `~/.codex/skills/`, and the rest points at a path that no longer exists. If you must run it that way, use `uvx obsidian-wiki setup --copy`, which copies the skill files instead.
 

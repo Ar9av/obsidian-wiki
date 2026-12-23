@@ -205,7 +205,7 @@ The [original gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519
 
 - **Session brain.** A topic graph over your raw agent session history, so you can find the session where something happened. See [Session Brain](session-brain.md).
 
-- **Staged writes.** Set `WIKI_STAGED_WRITES=true` and LLM-written pages queue in `_staging/` for review before landing in the live vault. Set it to `risky` to hold only pages with low confidence or a contradiction.
+- **Staged writes.** Set `WIKI_STAGED_WRITES=true` and LLM-written pages queue in `_staging/` for review before landing in the live vault. Set it to `risky` to hold only pages with low confidence, a contradiction or lost content.
 
 - **Sources can change or leave.** `obsidian-wiki sources remove` archives the pages only that source supports and lists the shared ones to rebuild. `sources urls` and `sources compare` show when an ingested web page has changed since it was saved.
 

@@ -38,7 +38,7 @@ Each entry carries:
 | `staged_path` | vault-relative path of the staged file |
 | `live_path` | where it will land (a `.patch.md` targets the page it is named after) |
 | `kind` | `new`, `update`, or `patch` |
-| `risks` | why it needs a person: low confidence, a contradiction, missing frontmatter, or a live page that has changed since. Empty when nothing was found |
+| `risks` | why it needs a person: low confidence, a contradiction, content the live page would lose, missing frontmatter, or a live page that has changed since. Empty when nothing was found |
 | `staged_revision` | content hash of the staged file, as you are seeing it now |
 | `live_revision` | content hash of the live page, or `null` if there is none yet |
 | `staged_mtime` | when it was staged |
@@ -136,7 +136,7 @@ obsidian-wiki staging promote <staged_path> \
 obsidian-wiki staging discard <staged_path>
 ```
 
-It lands in `_raw/rejected-<category>-<page>.md` for manual editing. An earlier rejection of the same page is never overwritten — the second becomes `-2`.
+It lands in `_raw/rejected-<category>-<page>.md` for manual editing. An earlier rejection of the same page is never overwritten — the second becomes `-2`. `wiki-ingest` skips `rejected-*` files unless the user names one.
 
 ### Accepting a patch
 
