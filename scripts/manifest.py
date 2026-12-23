@@ -119,7 +119,9 @@ def _newest(a: dict, b: dict) -> dict:
         keep, other = b, a
     merged = dict(keep)
     for field in ("pages_created", "pages_updated", "pages_produced"):
-        union = list(dict.fromkeys((other.get(field) or []) + (keep.get(field) or [])))
+        # Older manifests store counts where newer ones store paths.
+        lists = [e[field] for e in (other, keep) if isinstance(e.get(field), list)]
+        union = list(dict.fromkeys(page for pages in lists for page in pages))
         if union:
             merged[field] = union
     return merged

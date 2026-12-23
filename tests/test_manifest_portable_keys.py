@@ -174,6 +174,14 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(entry["last_ingested"], "2026-02-01")
         self.assertEqual(entry["content_hash"], "new")
 
+    def test_merge_tolerates_count_only_page_fields(self) -> None:
+        """Older manifests store `pages_created` as a count, not a list (#418)."""
+        old, new = {"ingested_at": "2026-01-01"}, {"ingested_at": "2026-02-01"}
+        listed = manifest._newest({**old, "pages_created": ["a.md"]}, {**new, "pages_created": 3})
+        self.assertEqual(["a.md"], listed["pages_created"])
+        counts = manifest._newest({**old, "pages_created": 3}, {**new, "pages_created": 2})
+        self.assertEqual(2, counts["pages_created"])
+
     def test_non_portable_unnormalized_key_is_rewritten(self) -> None:
         # A non-portable absolute key with ".." is still normalized in spelling;
         # the write gate must not skip it while claiming "already portable".
