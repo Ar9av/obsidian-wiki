@@ -158,6 +158,26 @@ def test_index_lists_every_page_under_its_category(vault: Path) -> None:
     assert set(result.added) == {"concepts/attention", "entities/karpathy"}
 
 
+def test_index_rebuild_normalizes_underscored_category_headings(vault: Path) -> None:
+    _page(vault, "_sources/note.md", title="Note")
+    index = vault / "index.md"
+    mem.rebuild_index(vault)
+    original = index.read_text(encoding="utf-8")
+    legacy = original.replace("## Sources\n", "##  Sources\n")
+    index.write_text(legacy + "\n## Reading Queue\n\nKeep this.\n", encoding="utf-8")
+    mem.rebuild_index(vault)
+    first = index.read_text(encoding="utf-8")
+    mem.rebuild_index(vault)
+    assert index.read_text(encoding="utf-8") == first
+    assert first.count("## Sources\n") == 1
+    assert first.count("[[_sources/note]]") == 1
+    assert "Keep this." in first
+
+
+def test_heading_with_only_separators_falls_back_to_uncategorized() -> None:
+    assert mem._heading_for("___") == "Uncategorized"
+
+
 def test_index_keeps_the_space_after_the_opening_paren(vault: Path) -> None:
     """The documented format rule — `(#tag)` breaks Obsidian tag parsing."""
     mem.rebuild_index(vault)

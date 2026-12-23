@@ -478,7 +478,8 @@ def _category_sort_key(category: str):
 
 
 def _heading_for(category: str) -> str:
-    return (category or "uncategorized").replace("-", " ").replace("_", " ").title()
+    heading = (category or "").replace("-", " ").replace("_", " ").strip()
+    return heading.title() or "Uncategorized"
 
 
 # --------------------------------------------------------------------------
