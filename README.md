@@ -44,6 +44,8 @@ obsidian-wiki setup --vault ~/brain
 
 That also registers the two session hooks, so every new session starts with who you are and what's open, and ends by capturing anything reusable. Pass `--no-hooks` to skip them.
 
+Setup also adds a short set of rules to the global instructions of the agents on your machine (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, and so on), so they look things up in the wiki and save finished work, decisions and fixes to it without being asked. Pass `--no-rules` to skip them, or run `obsidian-wiki rules remove` later. For an agent with no such file, paste the output of `obsidian-wiki rules show`.
+
 Using `uv` or `pipx`? `uv tool install obsidian-wiki` and `pipx install obsidian-wiki` work the same way. (Not `uvx` — see [Installation](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/installation.md#install-via-pip-uv-or-pipx-recommended).)
 
 Then open any project in your agent and say **"set up my wiki"**.

@@ -1365,6 +1365,39 @@ def _maybe_set_timezone(vault_dir: Path, timezone_arg: str | None, vault_created
     return current
 
 
+def _rules_off_reason(args: argparse.Namespace) -> str:
+    """Why setup leaves the agents' instruction files alone; empty when it adds the rules."""
+    for flag in ("vault_only", "project_only", "no_rules"):
+        if getattr(args, flag, False):
+            return "--" + flag.replace("_", "-")
+    setting = os.environ.get("OBSIDIAN_AGENT_RULES") or _read_config_value("OBSIDIAN_AGENT_RULES")
+    return f"OBSIDIAN_AGENT_RULES={setting}" if setting.strip().lower() in {"off", "false", "0", "no"} else ""
+
+
+def _rules_lines(entries: list[dict[str, str]]) -> list[str]:
+    notes = {
+        "current": "already there",
+        "hosted": "left alone: it has the hosted wiki's saving rule",
+        "damaged": "left alone: our end marker is missing, delete the old block by hand",
+    }
+    return [f"   {e['agent']}: {notes.get(e['status'], e['status'])} ({e['path']})" for e in entries]
+
+
+def cmd_rules(args: argparse.Namespace) -> int:
+    """Add, remove or print the standing rules in the agents' global instruction files."""
+    from obsidian_wiki import agent_rules
+
+    if args.rules_action == "show":
+        print(agent_rules.RULES, end="")
+        return 0
+    entries = (agent_rules.install if args.rules_action == "install" else agent_rules.remove)(HOME)
+    for line in _rules_lines(entries) or ["   nothing to do"]:
+        print(line)
+    if args.rules_action == "remove":
+        print("   To keep `setup` from adding them again, put OBSIDIAN_AGENT_RULES=off in " + str(GLOBAL_CONFIG))
+    return 1 if any(e["status"].startswith(("failed", "damaged")) for e in entries) else 0
+
+
 def cmd_setup(args: argparse.Namespace) -> int:
     vault_only = getattr(args, "vault_only", False)
     if vault_only and (args.project is not None or args.project_only or args.remote):
@@ -1429,6 +1462,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
         except Exception as exc:  # never fail setup over an optional extra
             hooks_line = f"could not register ({exc}) — run `obsidian-wiki hooks install`"
 
+    # The hooks cover Claude Code only, and only remind. The rule in each agent's
+    # global instruction file is what makes agents save without being asked.
+    rules_off = _rules_off_reason(args)
+    if not rules_off:
+        from obsidian_wiki import agent_rules
+
+        print("\n Agent rules (keep the wiki up to date without being asked):")
+        for line in _rules_lines(agent_rules.install(HOME)):
+            print(line)
+        print("   Undo: obsidian-wiki rules remove")
+
     print("\n───────────────────────────────────────────────────")
     print(" Setup complete!\n")
     if vault_only:
@@ -1439,6 +1483,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print(f" Vault:            {vault_path}")
     print(f" Writing profile:  {writing_profile.resolve()}")
     print(f" Session hooks:    {hooks_line}")
+    if rules_off:
+        print(f" Agent rules:      skipped ({rules_off})")
     if sync_configured:
         print(" GitHub sync:      obsidian-wiki sync")
     print("\n Next steps:")
@@ -4499,6 +4545,11 @@ def build_parser() -> argparse.ArgumentParser:
     hk.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
     hk.set_defaults(func=cmd_hooks)
 
+    ru = sub.add_parser("rules", help="the standing rules that make agents keep the wiki up to date on their own")
+    ru.add_argument("rules_action", choices=["show", "install", "remove"],
+                    help="print them (to paste into an agent without a rules file), or add/remove them in every agent's global instructions")
+    ru.set_defaults(func=cmd_rules)
+
     mc = sub.add_parser("mcp", help="serve the vault's memory tools over stdio (needs the [server] extra)")
     mc.add_argument("--vault", help="vault path (default: resolved from .env or the global config)")
     mc.set_defaults(func=cmd_mcp)
@@ -4726,6 +4777,12 @@ def _add_setup_args(sp: argparse.ArgumentParser) -> None:
         help="skip registering the SessionStart/Stop hooks in ~/.claude/settings.json",
     )
     sp.add_argument(
+        "--no-rules",
+        action="store_true",
+        help="skip adding the keep-the-wiki-up-to-date rules to your agents' global instructions "
+        "(~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, …)",
+    )
+    sp.add_argument(
         "--remote",
         metavar="URL",
         help="GitHub (or any git host) repo URL for vault sync — skips the interactive "
@@ -4766,7 +4823,7 @@ def main(argv: list[str] | None = None) -> int:
     # and `info` (which calls _check_stale itself with richer output).
     # `memory` runs from the SessionStart hook and from every write skill, and
     # `hooks` is what fixes the thing the nag is about; nagging there is noise.
-    if getattr(args, "command", None) not in ("setup", "install-hermes", "info", "doctor", "memory", "hooks", "update-check", None):
+    if getattr(args, "command", None) not in ("setup", "install-hermes", "info", "doctor", "memory", "hooks", "rules", "update-check", None):
         _check_stale()
         line = _update_notice()
         if line:

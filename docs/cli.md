@@ -73,6 +73,28 @@ obsidian-wiki hooks install    # if you ran setup --no-hooks and changed your mi
 
 `hooks status` is the answer to "why is nothing being injected?". Both hooks exit silently on every failure so they can never break a session, which also means a missing registration or an unreachable package is invisible from inside one. `doctor` runs the same check. Set `WIKI_RECAP_DEBUG=1` to have the recap hook explain each silent exit on stderr.
 
+### Agent rules
+
+Hooks exist for Claude Code only, and the Stop hook only reminds. What makes every agent keep the wiki up to date on its own is a rule in the file it reads in each session: look in the wiki before answering about your work, and save decisions, finished work and fixes as the last step of a task. `setup` adds it by default.
+
+| Command | What it does |
+|---|---|
+| `rules show` | Print the rules, to paste into an agent that has no global instruction file (Cursor's user rules, a chat app) |
+| `rules install` | Add them to every agent below that is on this machine, or bring an older copy up to date |
+| `rules remove` | Take them out again and leave the rest of each file alone |
+
+| Agent | File |
+|---|---|
+| Claude Code | `~/.claude/CLAUDE.md` |
+| Codex | `~/.codex/AGENTS.override.md` if you have one, else `~/.codex/AGENTS.md` |
+| Gemini CLI | `~/.gemini/GEMINI.md` |
+| GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` |
+| Kiro | `~/.kiro/steering/obsidian-wiki.md` |
+| Pi | the context file you already have in `~/.pi/agent/`, else `AGENTS.md` there |
+| OpenCode | `~/.config/opencode/AGENTS.md` if it exists; without one OpenCode reads `~/.claude/CLAUDE.md` |
+
+The rules sit between `obsidian-wiki-rules` markers and nothing outside them changes. A file that already has the hosted wiki's saving rule is left alone, so work is not saved twice. Skip them with `setup --no-rules`, or for good with `OBSIDIAN_AGENT_RULES=off` in the environment or the global config. Upgrading never adds them: re-run `setup` or `rules install`. `setup.sh` (git clone) does not add them either, because it installs only some of the skills globally.
+
 A malformed `settings.json` is refused rather than overwritten.
 
 ### Upgrading the framework

@@ -45,6 +45,8 @@ obsidian-wiki setup --vault ~/brain
 
 這同時也會註冊兩個 session hook：每個新 session 一開始就知道你是誰、有哪些事還沒做完，結束時則會把值得留下的內容擷取起來。加上 `--no-hooks` 可以略過。
 
+setup 也會在這台電腦上各個 agent 的全域指示檔（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 等）加入一小段規則，讓它們不用你開口，就會先查 wiki，並把完成的工作、決定和修正存進去。加上 `--no-rules` 可以略過，之後也能執行 `obsidian-wiki rules remove` 移除。如果某個 agent 沒有這種檔案，就把 `obsidian-wiki rules show` 的輸出貼給它。
+
 使用 `uv` 或 `pipx`？`uv tool install obsidian-wiki` 與 `pipx install obsidian-wiki` 的效果相同。（不要用 `uvx`，原因見[安裝說明](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/installation.md#install-via-pip-uv-or-pipx-recommended)。）
 
 然後在你的 agent 裡打開任何專案，說 **「set up my wiki」**。

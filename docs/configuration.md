@@ -84,6 +84,7 @@ Two Claude Code hooks bracket a session. Register them with `obsidian-wiki hooks
 | `WIKI_RECAP_TIMEOUT` | Seconds before the recap is abandoned | `10` |
 | `WIKI_RECAP_PROJECT` | Override the project the recap is scoped to (default: git repo name) | *(auto)* |
 | `WIKI_RECAP_DEBUG` | `1` makes the recap hook explain each silent exit on stderr | *(off)* |
+| `OBSIDIAN_AGENT_RULES` | `off` stops `setup` adding the [agent rules](cli.md#agent-rules) to your agents' global instructions | *(on)* |
 | `WIKI_STOP_CAPTURE` | `false` skips the end-of-session capture nudge | *(on)* |
 | `WIKI_PROMPT_RECALL` | `false` silences the opt-in per-prompt recall hook | *(on once registered)* |
 | `WIKI_RECALL_TIMEOUT` | Seconds before a per-prompt recall is abandoned | `5` |
