@@ -208,7 +208,7 @@ class Memory:
         body = _render_messages(content) if not isinstance(content, str) else content.strip()
         if not body:
             raise MemoryError_("nothing to add: content is empty")
-        title = (title or _title_from(body)).strip()
+        title = " ".join((title or _title_from(body)).split())  # one line, so it reads back whole
         category = _mem.check_scope(category) or DEFAULT_CATEGORY
 
         relative = page_path(self.vault, category, title, _ascii_slug(title.rstrip(chr(46))))
