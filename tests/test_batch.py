@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -386,3 +387,48 @@ class TestOkignore:
         assert stats["total_files"] == 20
         assert stats["to_ingest"] == 20
         assert stats["skipped_okignored"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Entries that are not regular files
+# ---------------------------------------------------------------------------
+
+class TestNonRegularEntries:
+    """A dead symlink or a named pipe is not a source and must not be planned.
+
+    A FIFO has a text-looking name and a size of 0, so it used to reach the
+    batch plan; hashing it for the manifest then blocked on ``open`` until
+    something wrote to the pipe, and the command never returned.
+    """
+
+    def test_plan_skips_a_dead_symlink(self, tmp_path):
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        sources = tmp_path / "sources"
+        sources.mkdir()
+        (sources / "real.md").write_text("real\n", encoding="utf-8")
+        (sources / "gone.md").symlink_to(tmp_path / "missing.md")
+
+        stats = plan_batches(sources, vault)["stats"]
+        assert stats["total_files"] == 1
+        assert stats["to_ingest"] == 1
+        assert stats["skipped_unreadable"] == 1
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a POSIX named pipe")
+    def test_plan_does_not_open_a_named_pipe(self, tmp_path):
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        sources = tmp_path / "sources"
+        sources.mkdir()
+        (sources / "real.md").write_text("real\n", encoding="utf-8")
+        os.mkfifo(sources / "pipe.txt")
+
+        # A subprocess, so a regression times out here instead of hanging the run.
+        proc = subprocess.run(
+            [sys.executable, "-m", "obsidian_wiki.cli", "batch-plan", str(vault), str(sources)],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert proc.returncode == 0, proc.stderr
+        stats = json.loads(proc.stdout)["stats"]
+        assert stats["total_files"] == 1
+        assert stats["skipped_unreadable"] == 1
