@@ -267,3 +267,7 @@ obsidian-wiki hooks install    # wire them up later if you skipped
 ```
 
 Without the hooks the vault, the CLI, and the MCP tools all still work — but nothing is injected when a session starts. `doctor` reports it either way. See [Memory Surface → Session lifecycle](memory.md#session-lifecycle).
+
+## Agent rules
+
+`obsidian-wiki setup` also adds a marked block of rules to your agents' global instruction files, so every agent looks in the wiki first and saves finished work without being asked. It prints each file it changed. Pass `--no-rules` to skip them, or undo them with `obsidian-wiki rules remove`. Which file each agent gets: [CLI → Agent rules](cli.md#agent-rules).

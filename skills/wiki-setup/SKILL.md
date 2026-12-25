@@ -360,6 +360,16 @@ steps below only when the CLI is older than the `hooks` command:
 `WIKI_STOP_CAPTURE=false` in your shell to skip capture for a single session
 (`HIVEMIND_CAPTURE=false` is still honoured).
 
+## Optional: Keep the Wiki Up to Date Automatically
+
+If the user ran `obsidian-wiki setup`, this is already done. Otherwise ask: **"Should your agents
+save finished work and decisions to the wiki without being asked?"**
+
+If yes, run `obsidian-wiki rules install`. It adds a marked block to the global instruction file of
+each agent on the machine and prints which files it changed; tell the user. `obsidian-wiki rules
+remove` takes it out. If the CLI is not installed, say so and offer to install it. Do not write the
+rules into the user's files by hand.
+
 ## Optional: Configure GitHub Sync
 
 Ask the user: **"Want to sync your vault to a private GitHub repo?"**
