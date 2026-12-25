@@ -60,11 +60,13 @@ def page_path(vault: Path, folder: str, title: str, ascii_stem: str) -> str:
     path, old = f"{folder}/{stem}.md", f"{folder}/{ascii_stem}.md"
     if path != old and not (vault / path).exists() and _has_title(vault / old, title):
         return old
-    digest = hashlib.sha256(_title_key(title).encode("utf-8")).hexdigest()[:8]
-    own = f"{folder}/{stem}-{digest}.md"
-    if (vault / own).exists() or ((vault / path).exists() and not _has_title(vault / path, title)):
-        return own
-    return path
+    digest = hashlib.sha256(_title_key(title).encode("utf-8")).hexdigest()
+    own = [f"{folder}/{stem}-{digest[:size]}.md" for size in (8, 16)]
+    for page in (*own, path):
+        if _has_title(vault / page, title):
+            return page
+    # A title can also spell out another one's digest (`C 951a4d36`), hence the longer name.
+    return next((page for page in (path, *own) if not (vault / page).exists()), own[-1])
 
 
 def _has_title(page: Path, title: str) -> bool:

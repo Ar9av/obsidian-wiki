@@ -217,6 +217,10 @@ def test_a_page_saved_under_its_old_ascii_name_is_still_updated(memory: Memory) 
     ("C#", "C", "C++"),
     ("로그인++", "로그인#", "로그인"),
     ("資料+", "資料#"),
+    # The hash in the name `C#` gets after `C++` is also in one of these titles.
+    ("C++", "C 951a4d36", "C#"),
+    ("C 951a4d36", "C++", "C#"),
+    ("C++", "C#", "C 951a4d36"),
     ("x" * 60 + " one", "x" * 60 + " two"),  # `Memory.add` cuts an ASCII name at 60
 ])
 def test_titles_that_shorten_to_one_name_keep_their_own_page(memory: Memory, titles: tuple) -> None:
@@ -240,6 +244,15 @@ def test_a_page_keeps_its_name_after_the_other_one_is_gone(memory: Memory) -> No
     assert memory.add("Page one again.", title="C++")["path"] == first["path"]
 
 
+def test_a_page_stays_put_when_the_shorter_hash_name_becomes_free(memory: Memory) -> None:
+    memory.add("Plus.", title="C++")
+    taken = memory.add("Another page.", title="C 951a4d36")["path"]
+    sharp = memory.add("Sharp.", title="C#")["path"]
+    assert taken == "references/c-951a4d36.md" != sharp
+    (memory.vault / taken).unlink()
+    assert memory.add("Sharp again.", title="C#")["path"] == sharp
+
+
 @pytest.mark.parametrize("first, second", [
     ("What's new?", "What’s New"),
     ("Kafka: offsets", "Kafka - Offsets."),
@@ -257,11 +270,13 @@ def test_case_and_punctuation_still_do_not_make_a_new_page(memory: Memory, first
 @pytest.mark.parametrize("name, text", [
     ("c.md", "---\ntitle: C\n---\n\nBy hand.\n"),
     ("C.md", "By hand.\n"),  # no title; on macOS and Windows `c.md` is this same file
+    ("c-951a4d36.md", "By hand.\n"),  # the name `C#` gets when `c.md` is taken
 ])
 def test_a_page_made_by_hand_is_not_replaced_by_another_title(memory: Memory, name: str, text: str) -> None:
     page = memory.vault / "references" / name
     page.parent.mkdir(parents=True, exist_ok=True)
     page.write_text(text, encoding="utf-8")
+    memory.add("Plus.", title="C++")
     written = memory.add("Sharp.", title="C#")["path"]
     assert page.read_text(encoding="utf-8") == text
     assert "Sharp." in memory.get(written)

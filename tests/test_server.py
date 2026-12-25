@@ -733,7 +733,13 @@ def test_a_page_saved_under_its_old_ascii_name_is_still_updated(client, tmp_path
     assert (written["path"], written["created"]) == ("concepts/untitled.md", "2020-01-02")
 
 
-@pytest.mark.parametrize("titles", [("C++", "C#"), ("C#", "C++"), ("C", "C++", "C#")])
+@pytest.mark.parametrize("titles", [
+    ("C++", "C#"),
+    ("C#", "C++"),
+    ("C", "C++", "C#"),
+    ("C++", "C 951a4d36", "C#"),  # the second title takes the name `C#` would get
+    ("C++", "C#", "C 951a4d36"),
+])
 def test_titles_that_shorten_to_one_name_keep_their_own_page(client, titles):
     paths = [client.post("/v1/pages", json=_body(title)).json()["path"] for title in titles]
     assert paths[0] == "concepts/c.md" and len(set(paths)) == len(titles)
