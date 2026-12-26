@@ -65,7 +65,7 @@ Using Claude Code? Install it as a plugin instead — no Python needed:
 
 Plugin skills are namespaced (`/obsidian-wiki:wiki-ingest`), and the plugin ships the skills only — not the session hooks or the `obsidian-wiki` CLI.
 
-Other paths — `git clone`, Claude Code plugin, Skills CLI, multiple vaults → **[Installation](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/installation.md)**
+Other paths — `git clone`, Claude Code plugin, Skills CLI, multiple vaults: **[Installation](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/installation.md)**
 
 ## What you actually do
 
@@ -110,11 +110,11 @@ obsidian-wiki sessions-query "the auth bug with the weird retry loop"
 /wiki-status          # what's ingested, what's pending, where the hubs are
 ```
 
-All 39 skills → **[Skills Reference](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/skills.md)**
+All 39 skills: **[Skills Reference](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/skills.md)**
 
 ## See it
 
-Open the vault in Obsidian and hit the graph view (Cmd/Ctrl+P → "Open graph view"). Say **"color my graph"** and it tints nodes by tag, category, or visibility.
+Open the vault in Obsidian and hit the graph view (Cmd/Ctrl+P, then "Open graph view"). Say **"color my graph"** and it tints nodes by tag, category, or visibility.
 
 Want to look before you build? [`examples/demo-vault/`](https://github.com/Ar9av/obsidian-wiki/tree/main/examples/demo-vault) is an 18-page sample vault on building reliable LLM agents, already colored by folder. Clone the repo, choose *Open folder as vault* in Obsidian, and pick that folder.
 
@@ -165,7 +165,7 @@ It listens on loopback only. Use `--vault` to choose a vault and `--port` to cha
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/docs/images/ui-connect-dark.png"><img width="900" alt="obsidian-wiki web viewer: connect an agent" src="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/docs/images/ui-connect.png" /></picture>
 </p>
 
-More → **[Web viewer](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/deployment.md#web-viewer)**
+More: **[Web viewer](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/deployment.md#web-viewer)**
 
 ## Use it from Python
 
@@ -181,7 +181,7 @@ memory.recap()                       # inject at session start
 
 No API key, no embedding model, no vector store, no network — the vault is markdown on disk, so everything your agent remembers is readable, greppable and diffable. `user_id` scopes per-person memory while knowledge stays shared.
 
-More → **[Python API](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/python-api.md)**
+More: **[Python API](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/python-api.md)**
 
 ## It remembers between sessions
 
@@ -189,7 +189,7 @@ A session starts with the vault's memory already in context — who you are, wha
 
 `index.md`, `log.md`, `hot.md`, and the owner profile and todo index under `_meta/` all go through one writer that takes a lock and writes atomically, so parallel agents can't drop each other's updates.
 
-More → **[Memory Surface](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/memory.md)**
+More: **[Memory Surface](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/memory.md)**
 
 ## Why this and not a notes folder
 
@@ -208,7 +208,7 @@ More → **[Memory Surface](https://github.com/Ar9av/obsidian-wiki/blob/main/doc
 - **Not an oracle.** Pages are as good as their sources. Inferred claims are marked, and lint flags pages drifting into guesswork.
 - **Not a file converter.** Your agent reads text, PDFs, and images itself. Audio and video are skipped, and Office files depend on your agent. [What each input actually gets](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/architecture.md#what-each-input-actually-gets)
 
-More → **[Architecture](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/architecture.md)**
+More: **[Architecture](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/architecture.md)**
 
 ## How it compares
 

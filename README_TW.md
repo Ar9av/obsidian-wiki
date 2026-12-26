@@ -115,7 +115,7 @@ obsidian-wiki sessions-query "the auth bug with the weird retry loop"
 
 ## 看見它
 
-在 Obsidian 打開 vault，然後開啟 graph view（Cmd/Ctrl+P → 「Open graph view」）。說 **「color my graph」**，它就會依照 tag、category 或 visibility 為節點上色。
+在 Obsidian 打開 vault，然後開啟 graph view（Cmd/Ctrl+P，然後選「Open graph view」）。說 **「color my graph」**，它就會依照 tag、category 或 visibility 為節點上色。
 
 想先看看再動手？[`examples/demo-vault/`](https://github.com/Ar9av/obsidian-wiki/tree/main/examples/demo-vault) 是一個 18 頁的範例 vault，主題是打造可靠的 LLM agent，已經依資料夾上好顏色。Clone 這個 repo，在 Obsidian 選 *Open folder as vault*，再選那個資料夾即可。
 
@@ -166,7 +166,7 @@ obsidian-wiki ui                      # 開啟 http://127.0.0.1:3114/ui
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/docs/images/ui-connect-dark.png"><img width="900" alt="obsidian-wiki 網頁檢視器：連接 agent" src="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/docs/images/ui-connect.png" /></picture>
 </p>
 
-更多 → **[Web viewer](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/deployment.md#web-viewer)**（英文）
+更多：**[Web viewer](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/deployment.md#web-viewer)**（英文）
 
 ## 用 Python 直接使用
 
@@ -182,7 +182,7 @@ memory.recap()                       # 在 session 開始時注入
 
 不需要 API key、不需要 embedding 模型、不需要向量資料庫、不需要連網——vault 就是磁碟上的 markdown，所以 agent 記住的每件事你都能讀、能 grep、能 diff。`user_id` 會隔離「關於某個人」的記憶，知識本身則仍然共享。
 
-更多 → **[Python API](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/python-api.md)**（英文）
+更多：**[Python API](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/python-api.md)**（英文）
 
 ## 它會跨 session 記住
 
@@ -190,7 +190,7 @@ memory.recap()                       # 在 session 開始時注入
 
 `index.md`、`log.md`、`hot.md`，以及 `_meta/` 底下的擁有者檔案與待辦索引，全都經由同一個 writer 寫入；它會取得 lock 並以 atomic 方式寫檔，所以平行執行的 agent 不會蓋掉彼此的更新。
 
-更多 → **[Memory Surface](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/memory.md)**
+更多：**[Memory Surface](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/memory.md)**
 
 ## 為什麼不是一個筆記資料夾就好
 
