@@ -1301,6 +1301,38 @@ def test_uncovered_sources_reports_sources_with_no_surviving_page(tmp_path: Path
         {"source": "docs/lost.md", "issue": "pages_missing", "missing": ["concepts/gone.md"]},
     ]
     assert report["status"] == "warn"
+
+
+def test_missing_sources_reports_pages_whose_source_file_is_gone(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    _clean_pair(vault)
+    (vault / "_raw" / "_archived").mkdir(parents=True)
+    (vault / "_raw" / "kept.md").write_text("x", encoding="utf-8")
+    (vault / "_raw" / "_archived" / "moved.md").write_text("x", encoding="utf-8")
+    pages = ["concepts/alpha.md"]
+    (vault / ".manifest.json").write_text(
+        json.dumps(
+            {
+                "sources": {
+                    "_raw/kept.md": {"pages_produced": pages},
+                    "_raw/moved.md": {"pages_produced": pages},
+                    "_raw/deleted.md": {"pages_created": ["concepts/alpha"], "pages_updated": ["concepts/gone.md"]},
+                    "_raw/deleted-without-pages.md": {"pages_produced": ["concepts/gone.md"]},
+                    "pasted-notes": {"pages_produced": pages},
+                    "~/another-machine/notes.md": {"pages_produced": pages},
+                    "https://example.com/post": {"pages_produced": pages},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = lint_vault(vault)
+
+    assert report["findings"]["missing_sources"] == [{"source": "_raw/deleted.md", "pages": pages}]
+    assert report["status"] == "warn"
+
+
 def _redirect_stub(vault: Path, relpath: str, target: str, *, title: str | None = None) -> Path:
     """A wiki-dedup merge leftover: same title/stem as the canonical page,
     with a `redirects_to:` pointer in its frontmatter."""

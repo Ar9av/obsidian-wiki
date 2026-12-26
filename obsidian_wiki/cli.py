@@ -2345,6 +2345,7 @@ def cmd_staging(args: argparse.Namespace) -> int:
         list_staged,
         log_decisions,
         promote,
+        review_floor,
         risks,
         triage,
     )
@@ -2356,9 +2357,7 @@ def cmd_staging(args: argparse.Namespace) -> int:
 
     raw = config.get("WIKI_REVIEW_MIN_CONFIDENCE") or _read_config_value("WIKI_REVIEW_MIN_CONFIDENCE")
     try:
-        floor = float(raw) if raw else REVIEW_MIN_CONFIDENCE
-        if not 0 <= floor <= 1:
-            raise ValueError
+        floor = review_floor(raw)
     except ValueError:
         print(f"error: WIKI_REVIEW_MIN_CONFIDENCE must be a number from 0 to 1, not {raw!r}", file=sys.stderr)
         if args.staging_action == "triage":  # nothing goes live on a guess; reviewing by hand still works
