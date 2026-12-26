@@ -383,10 +383,11 @@ Every route below `/v1` needs `Authorization: Bearer <key>`. `/health` does not.
 | `GET` `POST` | `/v1/vaults` | List configured vaults; `{path}` switches to one of them |
 | `GET` `POST` | `/v1/inbox` | List top-level `_raw/` files; `{kind: text\|url\|file, title, text, url, filename, data_b64}` adds one |
 | `POST` | `/v1/inbox/remove` | `{name}` deletes one top-level `_raw/` file |
+| `POST` | `/v1/staging/promote` `/v1/staging/discard` | `{staged_path, staged_revision, live_revision}` from `/v1/staging`: promote one staged page live, or move it back to `_raw/` as `rejected-*`; a page changed since is refused with 409 |
 | `GET` | `/v1/insights` | Graph analysis: hubs, bridges, communities, suggested questions |
 | `POST` | `/v1/ask` | `{question, web}` answers from the vault through the configured model |
 | `GET` `POST` | `/v1/settings` | Viewer settings; the API key is write-only |
-| `GET` `POST` | `/v1/jobs` | Agent jobs; `{task: ingest\|lint\|cross-link\|synthesize\|digest}` starts one |
+| `GET` `POST` | `/v1/jobs` | Agent jobs; `{task: ingest\|lint\|cross-link\|synthesize\|digest}` starts one; an ingest takes optional `files` (names waiting in `_raw/`) to process only those |
 | `POST` | `/v1/git/sync` | Commit and push the vault (`obsidian-wiki sync`) |
 | `GET` | `/v1/oauth/clients` | Apps signed in over OAuth, with live grant counts (write key) |
 | `DELETE` | `/v1/oauth/clients/{client_id}` | Revoke an app's tokens and registration (write key) |

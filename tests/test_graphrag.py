@@ -510,3 +510,50 @@ def test_path_prefix_keeps_structural_questions_inside_the_folder(tmp_path):
     assert out["answer_type"] == "direct" and out["graph"] is None
     assert all(c["page"].startswith("projects/acme/") for c in out["candidates"])
     assert query(tmp_path, "what are my top hubs")["answer_type"] == "hubs"  # unscoped is unchanged
+
+
+# ---------------------------------------------------------------------------
+# Chinese, Japanese and Korean: no spaces between words
+# ---------------------------------------------------------------------------
+
+CJK_QUESTIONS = [
+    ("快取", "kv-cache"),
+    ("快取壓縮如何降低記憶體", "kv-cache"),
+    ("Redis 快取是什麼？", "kv-cache"),
+    ("怎麼做酸種麵包？", "bread"),
+    ("カレーの作り方", "curry"),
+    ("김치는 어떻게 만드나요", "kimchi"),
+]
+
+
+@pytest.mark.parametrize("question,expected", CJK_QUESTIONS)
+def test_cjk_questions_find_the_page_in_both_search_paths(vault, question, expected):
+    from obsidian_wiki.context_pack import load_pages, rank_pages
+
+    _page(vault, "kv-cache", title="鍵值快取壓縮", summary="使用Redis壓縮快取以降低記憶體用量")
+    _page(vault, "bread", title="酸種麵包", summary="如何製作酸種麵包")
+    _page(vault, "curry", title="カレーのレシピ", summary="カレーの作り方をまとめたもの")
+    _page(vault, "kimchi", title="김치 담그기", summary="배추 김치 만드는 방법")
+    _page(vault, "other", title="Other", summary="Unrelated page")
+
+    assert Path(query(vault, question)["candidates"][0]["page"]).stem == expected
+    assert Path(rank_pages(load_pages(vault), question)[0][0].path).stem == expected
+
+
+def test_latin_term_matches_right_after_a_cjk_character(vault):
+    _page(vault, "a", title="使用Redis的筆記")
+    _page(vault, "b", title="Predis client")
+    assert [c["title"] for c in query(vault, "redis")["candidates"]] == ["使用Redis的筆記"]
+
+
+def test_one_shared_cjk_word_does_not_claim_the_index_answers_it(vault):
+    _page(vault, "a", title="注意力訓練", summary="專注練習")
+    result = query(vault, "注意力機制的記憶體用量")
+    assert result["candidates"] and result["index_only"] is False
+
+
+def test_cjk_split_leaves_other_words_alone():
+    from obsidian_wiki.vault import cjk_split
+
+    assert cjk_split(["naïve", "C++", "GPT-4"]) == ["naïve", "C++", "GPT-4"]
+    assert cjk_split(["kv快取壓縮"]) == ["kv", "快取壓縮", "快取", "取壓", "壓縮"]

@@ -975,6 +975,14 @@ A fact with an Until date drops out of the session recap once that date passes.*
 """
 
 
+def _created(path: Path) -> str:
+    """The `created:` date a memory file already has. Restamping it made two machines collide on that line at sync."""
+    if not path.is_file():
+        return ""
+    found = re.search(r"^created: *(\d{4}-\d{2}-\d{2}) *$", path.read_text(encoding="utf-8"), re.M)
+    return found.group(1) if found else ""
+
+
 def load_profile(vault: Path, scope: str = "") -> list:
     path = profile_path(vault, scope)
     if not path.is_file():
@@ -1038,7 +1046,7 @@ def set_fact(
     def _write() -> None:
         facts = [f for f in load_profile(vault, scope) if f.key.casefold() != key.casefold()]
         facts.append(fact)
-        atomic_write(profile_path(vault, scope), render_profile(facts, tz=tz))
+        atomic_write(profile_path(vault, scope), render_profile(facts, created=_created(profile_path(vault, scope)), tz=tz))
 
     if lock:
         with memory_lock(vault):
@@ -1056,7 +1064,8 @@ def forget_fact(vault: Path, key: str, *, scope: str = "", lock: bool = True) ->
         kept = [f for f in facts if f.key.casefold() != key.strip().casefold()]
         if len(kept) == len(facts):
             return False
-        atomic_write(profile_path(vault, scope), render_profile(kept, tz=clock.wiki_timezone(vault)))
+        path = profile_path(vault, scope)
+        atomic_write(path, render_profile(kept, created=_created(path), tz=clock.wiki_timezone(vault)))
         return True
 
     if lock:
@@ -1122,6 +1131,14 @@ def load_todos(vault: Path, scope: str = "") -> list:
         if not todo_id:
             continue
         todos.append(Todo(todo_id, text, status or "open", origin, created, touched))
+    # Two machines can hand out the same id before they sync. Ids are how a thread is closed, so each must name one:
+    # a repeated row is dropped, a different thread gets the next free id (saved with the next write).
+    todos = list(dict.fromkeys(todos))
+    seen: set = set()
+    for i, todo in enumerate(todos):
+        if todo.id.casefold() in seen:
+            todos[i] = todo = replace(todo, id=_next_todo_id(todos))
+        seen.add(todo.id.casefold())
     return todos
 
 
@@ -1166,7 +1183,8 @@ def add_todo(vault: Path, text: str, *, origin: str = "", scope: str = "", lock:
         else:
             todo = Todo(_next_todo_id(todos), text, "open", origin.strip(), today(tz), today(tz))
             todos.append(todo)
-        atomic_write(todos_path(vault, scope), render_todos(todos, tz=tz))
+        path = todos_path(vault, scope)
+        atomic_write(path, render_todos(todos, created=_created(path), tz=tz))
         holder.append(todo)
 
     if lock:
@@ -1192,7 +1210,9 @@ def set_todo_status(vault: Path, todo_id: str, status: str, *, scope: str = "", 
         updated = replace(match, status=status, touched=today(tz))
         atomic_write(
             todos_path(vault, scope),
-            render_todos([updated if t.id == match.id else t for t in todos], tz=tz),
+            render_todos(
+                [updated if t.id == match.id else t for t in todos], created=_created(todos_path(vault, scope)), tz=tz
+            ),
         )
         holder.append(updated)
 
@@ -1214,7 +1234,8 @@ def prune_todos(vault: Path, *, scope: str = "", lock: bool = True) -> int:
         kept = [t for t in todos if t.status == "open"]
         holder.append(len(todos) - len(kept))
         if len(kept) != len(todos):
-            atomic_write(todos_path(vault, scope), render_todos(kept, tz=clock.wiki_timezone(vault)))
+            path = todos_path(vault, scope)
+            atomic_write(path, render_todos(kept, created=_created(path), tz=clock.wiki_timezone(vault)))
 
     if lock:
         with memory_lock(vault):

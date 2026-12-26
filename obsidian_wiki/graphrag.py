@@ -56,7 +56,7 @@ from obsidian_wiki.graph_analysis import (  # noqa: E402
 )
 from obsidian_wiki.links import PageIndex, strip_code  # noqa: E402
 from obsidian_wiki.provenance import archive_wikilink_relpath  # noqa: E402
-from obsidian_wiki.vault import BLOCK_SCALAR_RE  # noqa: E402
+from obsidian_wiki.vault import BLOCK_SCALAR_RE, CJK_CHARS, CJK_RE, cjk_split  # noqa: E402
 from obsidian_wiki.temporal import is_current, parse_date, superseded_target  # noqa: E402
 
 __all__ = ["SKIP_DIRS", "SKIP_ROOT_FILES", "build_index", "classify_query",
@@ -192,7 +192,8 @@ def build_index(vault: Path) -> dict[str, dict]:
 _TIER_WEIGHT = {"core": 1.3, "supporting": 1.0, "peripheral": 0.7}
 
 
-def _score(slug: str, entry: dict, terms: list[str]) -> float:
+def _score(slug: str, entry: dict, terms: list[str], pairs: frozenset[str] = frozenset()) -> float:
+    """`pairs` are the terms cut from a longer CJK run. They count half, since one word yields several."""
     score = 0.0
     title_lower = entry["title"].lower()
     summary_lower = entry["summary"].lower()
@@ -203,15 +204,19 @@ def _score(slug: str, entry: dict, terms: list[str]) -> float:
         # a short function word ("ich", "den") can't hit inside an unrelated
         # longer word ("tatsächlich", "Herausfinden"). Prefix (not `\bt\b`) is
         # kept so inflected/plural forms ("Tags" vs "tag") still match.
-        pattern = re.compile(rf"\b{re.escape(t)}")
+        # CJK text has no boundaries between words, so a CJK term matches
+        # anywhere and a Latin one may also start right after a CJK character.
+        prefix = "" if CJK_RE.match(t) else rf"(?:\b|(?<=[{CJK_CHARS}]))"
+        pattern = re.compile(prefix + re.escape(t))
+        weight = 0.5 if term in pairs else 1.0
         if t == slug or t == title_lower:
-            score += 10.0
+            score += 10.0 * weight
         elif pattern.search(title_lower):
-            score += 6.0
+            score += 6.0 * weight
         elif any(pattern.search(tag) for tag in tags_lower):
-            score += 4.0
+            score += 4.0 * weight
         elif pattern.search(summary_lower):
-            score += 2.0
+            score += 2.0 * weight
 
     if score > 0:
         # Degree bonus only when at least one term matched — prevents degree
@@ -239,12 +244,15 @@ def rank_candidates(
     terms: list[str],
     top_n: int = 8,
 ) -> list[dict]:
+    runs = {run for term in terms for run in CJK_RE.findall(term)}
+    terms = cjk_split(terms)
+    pairs = frozenset(t for t in terms if CJK_RE.match(t) and t not in runs)
     scored = [
         {
             "slug": slug,
             "page": entry["path"],
             "title": entry["title"],
-            "score": _score(slug, entry, terms),
+            "score": _score(slug, entry, terms, pairs),
             "summary": entry["summary"],
             "tier": entry["tier"],
             "in_degree": len(entry["in_links"]),
@@ -422,7 +430,7 @@ def classify_query(question: str) -> tuple[str, list[str]]:
         return "list", terms
 
     # Default: extract meaningful terms (drop stop words)
-    terms = [w.strip(_TERM_PUNCT) for w in question.split() if w.lower().strip(_TERM_PUNCT) not in _STOP_WORDS and len(w) > 2]
+    terms = [w.strip(_TERM_PUNCT) for w in question.split() if w.lower().strip(_TERM_PUNCT) not in _STOP_WORDS and (len(w) > 2 or CJK_RE.search(w))]
     return "direct", terms
 
 
@@ -653,7 +661,7 @@ def query(
     # hub is a hub regardless of what is current), the emitted list does not.
     degree = {s: len(e["in_links"]) + len(e["out_links"]) for s, e in index.items()}
     god_slugs = sorted(degree, key=lambda s: -degree[s])[:10]
-    term_set = {t.lower() for t in terms}
+    term_set = {t.lower() for t in cjk_split(terms)}
     god_relevant = [
         index[s]["path"] for s in god_slugs
         if s in retrievable
