@@ -234,6 +234,19 @@ def test_staging_diffs_new_and_updated_pages(client, tmp_path):
     assert "-old" in update["diff"] and "+new" in update["diff"]
 
 
+def test_staging_names_what_an_update_would_lose(client, tmp_path, monkeypatch):
+    front = "---\ntitle: A\ncategory: concepts\ntags: [x]\nsources: [y]\ncreated: 2026-01-01\nupdated: 2026-01-01\nbase_confidence: 0.6\n---\n"
+    monkeypatch.setenv("WIKI_REVIEW_MIN_CONFIDENCE", "0.5")
+    _page(tmp_path, "concepts/a.md", front + "## Why\n\n" + "word " * 200)
+    _page(tmp_path, "_staging/concepts/a.md", front + "short\n")
+
+    risks = client.get("/v1/staging").json()["items"][0]["risks"]
+    assert [r.split(":")[0] for r in risks] == ["content loss", "content loss"]
+
+    monkeypatch.setenv("WIKI_REVIEW_MIN_CONFIDENCE", "0.7")
+    assert any(r.startswith("low confidence") for r in client.get("/v1/staging").json()["items"][0]["risks"])
+
+
 def _git_in(vault, *args):
     subprocess.run(
         ["git", "-C", str(vault), "-c", "user.name=t", "-c", "user.email=t@e.test", *args],

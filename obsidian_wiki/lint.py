@@ -8,7 +8,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
-from obsidian_wiki.cache import _iter_entries, _load_manifest
+from obsidian_wiki.cache import _iter_entries, _load_manifest, check_sources
 from obsidian_wiki.graph_analysis import _page_slug as graph_page_slug
 from obsidian_wiki.graph_analysis import iter_pages as iter_graph_pages
 from obsidian_wiki.links import PageIndex, strip_code
@@ -641,6 +641,28 @@ def lint_vault(
             )
     uncovered_sources.sort(key=lambda item: item["source"])
 
+    # The other direction: pages still here, but the file they were built from is not,
+    # so nothing they say can be checked any more. A key without a folder is often a
+    # label for pasted text rather than a file, and a promoted `_raw/` file has only moved.
+    gone = {
+        key for key in check_sources(vault, [])["missing"]
+        if "/" in key and not (vault / "_raw" / "_archived" / Path(key).name).is_file()
+    }
+    missing_sources = []
+    for key, entry in _iter_entries(manifest_sources):
+        if key not in gone:
+            continue
+        names = {
+            str(raw).strip().strip("[]").removesuffix(".md") + ".md"
+            for field in _COVERAGE_PAGE_KEYS
+            if isinstance(entry.get(field), list)
+            for raw in entry[field]
+            if raw
+        }
+        if live := sorted(name for name in names if (vault / name).is_file()):
+            missing_sources.append({"source": key, "pages": live})
+    missing_sources.sort(key=lambda item: item["source"])
+
     typed_relationship_issues: list[dict[str, Any]] = []
     for page in pages:
         for index, relationship in enumerate(page["relationships"]):
@@ -783,6 +805,7 @@ def lint_vault(
         "machine_path_sources": machine_path_sources,
         "snapshot_mismatch": snapshot_mismatch,
         "uncovered_sources": uncovered_sources,
+        "missing_sources": missing_sources,
         "orphan_pages": sorted(orphan_pages),
         "oversized_pages": oversized_pages,
         "undated_claims": undated_claims,
@@ -845,6 +868,7 @@ def lint_vault(
                 "machine_path_sources",
                 "snapshot_mismatch",
                 "uncovered_sources",
+                "missing_sources",
                 "orphan_pages",
                 "oversized_pages",
                 "broken_heading_anchors",

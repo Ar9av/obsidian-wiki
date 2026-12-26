@@ -530,6 +530,8 @@ export function StagingView() {
   const toggle = (path, on) => setPicked((p) => { const n = new Set(p); on ? n.add(path) : n.delete(path); return n })
   // Pinned to the revisions this listing showed, so a page changed since is refused rather than clobbered.
   const decide = async (action, list) => {
+    const risky = action === 'promote' ? list.filter((it) => it.risks?.length) : []
+    if (risky.length && !window.confirm(`Promote anyway?\n\n${risky.map((it) => `${it.live_path}\n${it.risks.map((r) => `  - ${r}`).join('\n')}`).join('\n\n')}`)) return
     setBusy(true)
     const failed = []
     for (const it of list) {
@@ -569,6 +571,9 @@ export function StagingView() {
                   onClick={() => decide('promote', [it])}>Promote</Button>
                 <Button size="xs" textTransform="none" variant="ghost" colorScheme="red" isDisabled={busy} onClick={() => decide('discard', [it])}>Discard</Button>
               </HStack>}>
+                {it.risks?.length > 0 && <Box as="ul" mb="2" ps="4" fontSize="sm" aria-label="Check before promoting">
+                  {it.risks.map((r) => <li key={r}>{r}</li>)}
+                </Box>}
                 <Box as="pre" fontSize="xs" overflowX="auto" maxH="96">{(it.diff || '(identical)').split('\n').map((l, i) => (
                   <Box key={i} color={l.startsWith('+') ? 'green.500' : l.startsWith('-') ? 'red.400' : undefined}>{l || ' '}</Box>
                 ))}</Box>

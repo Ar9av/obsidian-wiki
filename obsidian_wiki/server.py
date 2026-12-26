@@ -1021,7 +1021,7 @@ def vault_health() -> dict[str, Any]:
 
 
 def staging() -> dict[str, Any]:
-    """Staged pages, each with a unified diff against the live page (if any).
+    """Staged pages, each with its risks and a unified diff against the live page (if any).
 
     difflib emits plain text and the UI inserts it as textContent, so
     agent-authored markdown never reaches the browser as HTML.
@@ -1031,9 +1031,19 @@ def staging() -> dict[str, Any]:
             return []
         return path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
 
+    from obsidian_wiki import staging as stage
+    from obsidian_wiki.cli import _read_config_value
+
+    raw = os.environ.get("WIKI_REVIEW_MIN_CONFIDENCE") or _read_config_value("WIKI_REVIEW_MIN_CONFIDENCE")
+    try:
+        floor = stage.review_floor(raw)
+    except ValueError:  # a typo must not hide the review page; `staging list` reports it
+        floor = stage.REVIEW_MIN_CONFIDENCE
+
     items = []
     for entry in list_staged(VAULT):
         item = entry.as_dict()
+        item["risks"] = stage.risks(VAULT, entry.staged_path, min_confidence=floor)
         item["diff"] = "".join(
             difflib.unified_diff(
                 lines(VAULT / entry.live_path),
