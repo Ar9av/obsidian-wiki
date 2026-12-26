@@ -57,13 +57,13 @@ messaging host, because no reasoning model can run inside a browser extension.
 From the [Chrome Web Store](https://chromewebstore.google.com/detail/brain-vault-capture/jnplgcicfnefapimkaobgfcebmebmegh), or unpacked from this repository:
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. **Load unpacked** → select `extensions/brain`.
+2. **Load unpacked**, then select `extensions/brain`.
 
 Installed from PyPI rather than a checkout? The extension ships in the package.
 Ask for its path:
 
 ```bash
-obsidian-wiki info        # → extension: …/obsidian_wiki/_data/extension
+obsidian-wiki info        # prints: extension: …/obsidian_wiki/_data/extension
 ```
 
 and load that folder unpacked instead.
@@ -129,12 +129,12 @@ Open a form, switch to the **Fill form** tab, pick a vault and an engine, click
 ```
 content script          popup + native host        native host (python)
 ──────────────────      ───────────────────        ─────────────────────────────
-extract form schema  →  sendNativeMessage       →  1. obsidian-wiki context-pack --json
+extract form schema  -> sendNativeMessage       -> 1. obsidian-wiki context-pack --json
 (label, type,                                         + a whole-vault contact scan
  options, maxLength)                                  deterministic, no LLM
                                                    2. claude -p / codex exec
                                                       subscription-billed
-apply values         ←  {fills:[…]}             ←  3. validated {id, value,
+apply values         <- {fills:[…]}             <- 3. validated {id, value,
 + outline each field                                  confidence, source}
 ```
 

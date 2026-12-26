@@ -114,7 +114,7 @@ Both projects follow the same [Agent Skills spec](https://agentskills.io/specifi
 
 ## Writing your own
 
-See [Contributing → Adding a new skill](contributing.md#adding-a-new-skill), or just ask:
+See [Contributing: Adding a new skill](contributing.md#adding-a-new-skill), or just ask:
 
 > "Create a skill that generates weekly summaries from my journal entries"
 

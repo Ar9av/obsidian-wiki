@@ -1,6 +1,6 @@
 # Memory Surface
 
-Five files carry what the vault remembers between sessions: `index.md`, `log.md`, `hot.md`, and two tables under `_meta/`. This page covers what they are, who writes them, and how a session picks them up. For command flags, see [CLI Reference → Memory surface](cli.md#memory-surface).
+Five files carry what the vault remembers between sessions: `index.md`, `log.md`, `hot.md`, and two tables under `_meta/`. This page covers what they are, who writes them, and how a session picks them up. For command flags, see [CLI Reference: Memory surface](cli.md#memory-surface).
 
 ## The problem this solves
 
@@ -72,7 +72,7 @@ From then on every new stamp carries that zone's offset for its own instant (`20
 
 Skills write their own `created:` and `updated:` into pages. `obsidian-wiki memory now` prints the stamp to use (`--date` for the bare form), so an agent never has to know which zone the vault is in.
 
-The key governs new writes. To bring the vault's history along, `obsidian-wiki memory timezone America/Detroit` previews, per file, every existing stamp that would change — frontmatter, log lines, `hot.md`, page bodies, each converted by its own instant — and `--apply` copies every file it will touch to `_archives/pre-timezone-migration-<stamp>/`, records the key, rewrites the files, and logs one `TIMEZONE` line. Bare dates and naive stamps are left alone and counted; `--skip GLOB` protects a file whose stamps are quoted source text; a second run changes nothing. Details and flags in [CLI Reference → Timestamps](cli.md#timestamps).
+The key governs new writes. To bring the vault's history along, `obsidian-wiki memory timezone America/Detroit` previews, per file, every existing stamp that would change — frontmatter, log lines, `hot.md`, page bodies, each converted by its own instant — and `--apply` copies every file it will touch to `_archives/pre-timezone-migration-<stamp>/`, records the key, rewrites the files, and logs one `TIMEZONE` line. Bare dates and naive stamps are left alone and counted; `--skip GLOB` protects a file whose stamps are quoted source text; a second run changes nothing. Details and flags in [CLI Reference: Timestamps](cli.md#timestamps).
 
 ## Adopting an existing vault
 
@@ -229,7 +229,7 @@ The full procedure, including the verb list and the profile/todo rules, is in [`
 
 ## Related
 
-- [CLI Reference → Memory surface](cli.md#memory-surface) — every flag
+- [CLI Reference: Memory surface](cli.md#memory-surface) — every flag
 - [Architecture](architecture.md) — where this sits in the ingest pipeline
 - [Configuration](configuration.md#session-hooks) — the hook variables
 

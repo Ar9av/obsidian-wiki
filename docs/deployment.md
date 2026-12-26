@@ -186,7 +186,7 @@ type.
 
 ### Railway
 
-Create a service from this repo, then point **Settings → Config-as-code** at
+Create a service from this repo, then point **Settings > Config-as-code** at
 [`deploy/railway.json`](../deploy/railway.json). It builds the Dockerfile, checks `/health`, and
 refuses to deploy until a volume is mounted at `/vault`. Add the volume and `WIKI_API_KEY`
 (plus `WIKI_TRUSTED_PROXIES=*`), then generate a domain under **Networking**.
@@ -320,7 +320,7 @@ bearer_token_env_var = "WIKI_API_KEY"
     "headers": { "Authorization": "Bearer ${input:wiki-key}" } } } }
 ```
 
-**Claude Desktop and claude.ai**: add it under **Settings → Connectors → Add custom connector**
+**Claude Desktop and claude.ai**: add it under **Settings > Connectors > Add custom connector**
 with the URL and an `Authorization: Bearer …` request header, or with no header when OAuth is on
 (Claude opens the sign-in page). Claude connects from Anthropic's
 cloud, so the server needs a public HTTPS address (the Caddy profile, or `tailscale funnel`). For a
@@ -397,7 +397,7 @@ parseable like every other operation. `created:` is preserved across updates. Us
 rough capture you intend to promote with `wiki-ingest` later — the same role `_raw/` plays for the
 `wiki-capture` skill.
 
-The slug keeps letters and digits of every script (`JWT 만료 정책` → `jwt-만료-정책.md`), for the
+The slug keeps letters and digits of every script (`JWT 만료 정책` becomes `jwt-만료-정책.md`), for the
 category folder too. A non-ASCII name that would pass 180 bytes is cut and ends in a short hash, and a title
 with no letter or digit, such as an emoji, becomes `untitled-<hash>.md`. Earlier versions kept only `a-z0-9`:
 a page they saved as, say, `jwt.md` or `untitled.md` is still the one updated when you write its exact title

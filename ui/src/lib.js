@@ -152,7 +152,7 @@ export function connectSnippets({ python, vault, url, keyRequired, oauth = false
     // stdio to this server. The key goes in the bridge's env, never on its argv.
     {
       id: 'claude-desktop', label: 'Claude Desktop',
-      where: 'Settings → Developer → Edit Config (claude_desktop_config.json)', lang: 'json',
+      where: 'Settings > Developer > Edit Config (claude_desktop_config.json)', lang: 'json',
       code: servers(http
         ? {
             command: 'npx',
@@ -167,7 +167,7 @@ export function connectSnippets({ python, vault, url, keyRequired, oauth = false
     ...(http
       ? [{
           id: 'claude-connector', label: 'claude.ai connector',
-          where: 'claude.ai or Claude Desktop → Settings → Connectors → Add custom connector', lang: 'text',
+          where: 'claude.ai or Claude Desktop, then Settings > Connectors > Add custom connector', lang: 'text',
           code: oauth
             ? `Remote MCP server URL: ${url}\n\nNo header needed: Claude opens this server's sign-in page.\nEnter WIKI_API_KEY (read and write) or WIKI_READ_KEY (read-only).`
             : `Remote MCP server URL: ${url}${keyRequired ? '\nRequest header:  Authorization: Bearer <WIKI_API_KEY>' : ''}`,

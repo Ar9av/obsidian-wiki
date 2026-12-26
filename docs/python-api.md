@@ -129,7 +129,7 @@ Honest positioning, because the alternatives are good and solve a different prob
 
 **Use this when** you want to read, grep, edit and `git log` what your agent remembers; when you do not want another database or another API key; and when the thing accumulating is knowledge worth keeping rather than a cache of conversation.
 
-The honest weakness is retrieval: lexical matching misses paraphrase. The benchmark numbers are in [CLI Reference → Retrieval evals](cli.md#retrieval-evals), including `should_read_precision`, which is the metric a semantic index would improve.
+The honest weakness is retrieval: lexical matching misses paraphrase. The benchmark numbers are in [CLI Reference: Retrieval evals](cli.md#retrieval-evals), including `should_read_precision`, which is the metric a semantic index would improve.
 
 ## The other three faces
 
