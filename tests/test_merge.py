@@ -55,3 +55,27 @@ def test_a_scalar_list_key_counts_as_one_item_and_an_emptied_list_stays_a_list()
     assert merge("concepts/t.md", base, mine, theirs) == base.replace("sources: a.md", "sources:\n  - a.md\n  - b.md\n  - c.md")
     base = "---\ntitle: T\ntags: [a, b]\n---\nbody\n"
     assert merge("concepts/t.md", base, base.replace("[a, b]", "[a]"), base.replace("[a, b]", "[b]")) == base.replace("[a, b]", "[]")
+
+
+def _todos(created, *rows):
+    head = "| ID | Status | Thread | Origin | Created | Touched |\n|---|---|---|---|---|---|\n"
+    return f"---\ntitle: Todo Index\ncreated: {created}\nupdated: {created}\n---\n\n{head}" + "".join(
+        f"| {i} | {status} | {text} | x | 2026-12-01 | {touched} |\n" for i, status, text, touched in rows)
+
+
+def test_todos_merge_thread_by_thread_whatever_their_created_dates():
+    path = "_meta/todos.md"
+    a1, a2 = ("t1", "open", "one", "2026-12-01"), ("t2", "open", "two", "2026-12-01")
+    base = _todos("2026-12-09", a1, a2)
+    # Both sides restamped `created`, and each gave t3 to a different new thread.
+    mine = _todos("2026-12-24", a1, ("t2", "open", "two, edited", "2026-12-20"), ("t3", "open", "mine", "2026-12-24"))
+    theirs = _todos("2026-12-15", a1, ("t2", "open", "two, older edit", "2026-12-10"), ("t3", "open", "theirs", "2026-12-24"))
+    merged = merge(path, base, mine, theirs)
+    assert merged == _todos("2026-12-15", a1, ("t2", "open", "two, edited", "2026-12-20"), ("t3", "open", "mine", "2026-12-24"),
+                            ("t4", "open", "theirs", "2026-12-24")).replace("updated: 2026-12-15", "updated: 2026-12-24")
+    # Closed on one side, touched on the other the same day: closed. Pruned on one side, untouched on the other: gone.
+    done = _todos("2026-12-09", ("t1", "done", "one", "2026-12-20"))
+    assert merge(path, base, _todos("2026-12-09", ("t1", "open", "one", "2026-12-20"), a2), done) == done
+    # Two different edits on one day: neither text is dropped.
+    x, y = (_todos("2026-12-09", ("t1", "open", t, "2026-12-20"), a2) for t in ("X", "Y"))
+    assert merge(path, base, x, y) == _todos("2026-12-09", ("t1", "open", "X", "2026-12-20"), a2, ("t3", "open", "Y", "2026-12-20"))

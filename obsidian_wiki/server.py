@@ -1021,7 +1021,7 @@ def vault_health() -> dict[str, Any]:
 
 
 def staging() -> dict[str, Any]:
-    """Staged pages, each with a unified diff against the live page (if any).
+    """Staged pages, each with its risks and a unified diff against the live page (if any).
 
     difflib emits plain text and the UI inserts it as textContent, so
     agent-authored markdown never reaches the browser as HTML.
@@ -1031,9 +1031,19 @@ def staging() -> dict[str, Any]:
             return []
         return path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
 
+    from obsidian_wiki import staging as stage
+    from obsidian_wiki.cli import _read_config_value
+
+    raw = os.environ.get("WIKI_REVIEW_MIN_CONFIDENCE") or _read_config_value("WIKI_REVIEW_MIN_CONFIDENCE")
+    try:
+        floor = stage.review_floor(raw)
+    except ValueError:  # a typo must not hide the review page; `staging list` reports it
+        floor = stage.REVIEW_MIN_CONFIDENCE
+
     items = []
     for entry in list_staged(VAULT):
         item = entry.as_dict()
+        item["risks"] = stage.risks(VAULT, entry.staged_path, min_confidence=floor)
         item["diff"] = "".join(
             difflib.unified_diff(
                 lines(VAULT / entry.live_path),
@@ -1193,6 +1203,41 @@ def http_staging() -> dict[str, Any]:
     return staging()
 
 
+class StagingDecision(BaseModel):
+    """One staged file, pinned to the revisions the reviewer saw in the listing."""
+
+    staged_path: str
+    staged_revision: str | None = None
+    live_revision: str | None = None
+
+
+@app.post("/v1/staging/{action}", dependencies=[Depends(require_write_key)])
+def http_staging_decide(action: str, body: StagingDecision) -> dict[str, Any]:
+    """Promote a staged page to its live path, or discard it back to _raw/ as rejected-*."""
+    from obsidian_wiki import staging as stage
+
+    if action not in ("promote", "discard"):
+        raise HTTPException(404, f"no such staging action: {action}")
+    try:
+        with _tree_lock():
+            if action == "promote":
+                result = stage.promote(
+                    VAULT, body.staged_path,
+                    expected_staged_revision=body.staged_revision,
+                    expected_live_revision=body.live_revision,
+                    pin_live_absent=body.live_revision is None,
+                )
+            else:
+                result = stage.discard(VAULT, body.staged_path)
+    except stage.StagingConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except StagingError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    # append_log takes the memory lock itself, which _tree_lock already held above.
+    stage.log_decisions(VAULT, [result])
+    return result
+
+
 # --- viewer tools: vault switching, inbox, settings, ask, agent jobs ------------
 # The logic lives in ui_tools; these routes only translate its errors.
 
@@ -1241,6 +1286,7 @@ class AskRequest(BaseModel):
 
 class JobRequest(BaseModel):
     task: str
+    files: list[str] | None = None
 
 
 @app.get("/v1/vaults", dependencies=[Depends(require_key)])
@@ -1268,7 +1314,8 @@ def http_inbox_add(body: InboxItem) -> dict[str, Any]:
 
 @app.post("/v1/inbox/remove", dependencies=[Depends(require_write_key)])
 def http_inbox_remove(body: InboxRemove) -> dict[str, Any]:
-    _ui(ui_tools.remove_from_inbox, VAULT, body.name)
+    with _tree_lock():
+        _ui(ui_tools.remove_from_inbox, VAULT, body.name)
     return {"removed": body.name}
 
 
@@ -1305,7 +1352,7 @@ def http_jobs() -> dict[str, Any]:
 
 @app.post("/v1/jobs", dependencies=[Depends(require_write_key)])
 def http_job_start(body: JobRequest) -> dict[str, Any]:
-    return _ui(ui_tools.start_job, VAULT, body.task)
+    return _ui(ui_tools.start_job, VAULT, body.task, body.files)
 
 
 @app.post("/v1/git/sync", dependencies=[Depends(require_write_key)])

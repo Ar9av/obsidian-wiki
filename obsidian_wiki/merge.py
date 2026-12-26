@@ -7,11 +7,13 @@ same rules the hosted hub uses, so a vault merges the same way wherever it
 syncs:
 
 - frontmatter merges key by key: ``updated`` / ``lifecycle_changed`` take the
-  later value, ``tags`` / ``sources`` / ``aliases`` take the union;
+  later value, ``created`` the earlier, ``tags`` / ``sources`` / ``aliases``
+  take the union;
 - the body merges line by line (``git merge-file``); where both sides only
   added lines at the same spot, both are kept;
-- append-only notes (``log.md``, ``_meta/todos.md``, ``journal/``) keep both
-  sides everywhere (git's ``merge=union``);
+- append-only notes (``log.md``, ``journal/``) keep both sides everywhere
+  (git's ``merge=union``);
+- ``_meta/todos.md`` merges thread by thread (see ``_merge_todos``);
 - generated notes (``index.md``, ``hot.md``, ``_insights.md``) take the
   incoming side; they are rebuilt anyway. The one hand-kept part,
   ``## Key Takeaways`` in ``hot.md``, merges line by line.
@@ -32,7 +34,8 @@ import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-UNION = ("log.md", "_meta/todos.md")
+TODOS = "_meta/todos.md"
+UNION = ("log.md", TODOS)
 DERIVED = ("index.md", "hot.md", "_insights.md")
 LATER = {"updated", "lifecycle_changed"}
 SETS = {"tags", "sources", "aliases"}
@@ -88,6 +91,8 @@ def _merge_key(key: str, o: Optional[str], a: Optional[str], b: Optional[str]) -
         return True, a
     if key in LATER and a is not None and b is not None:
         return True, a if _value(a) >= _value(b) else b
+    if key == "created" and a is not None and b is not None:
+        return True, a if _value(a) <= _value(b) else b
     if key in SETS:
         base, mine, theirs = set(_items(o)), _items(a), _items(b)
         removed = {x for x in base if x not in mine or x not in theirs}
@@ -143,6 +148,72 @@ def _merge_lines(base: str, current: str, incoming: str, union: bool, inserts: b
     return "".join(out)
 
 
+TODO_ROW = re.compile(r"\| *(t(\d+)) *\|")
+
+
+def _todo_rows(text: str) -> Tuple[Dict[str, str], str, str]:
+    """Todo rows by id (a repeated id gets a ``#2`` key), and the text before and after them."""
+    rows: Dict[str, str] = {}
+    before: List[str] = []
+    after: List[str] = []
+    for line in text.split("\n"):
+        found = TODO_ROW.match(line)
+        if not found:
+            (after if rows else before).append(line)
+            continue
+        line = line.rstrip()
+        key, n = found.group(1), 1
+        while key in rows and rows[key] != line:
+            n += 1
+            key = f"{found.group(1)}#{n}"
+        rows[key] = line
+    return rows, "\n".join(before), "\n".join(after)
+
+
+def _merge_todos(base: str, current: str, incoming: str) -> Optional[str]:
+    """The todo table, one thread at a time, so an edited row is not kept twice.
+
+    A thread changed on one side takes that change; changed on both, the later
+    Touched wins. On the same day a closed row beats an open one with the same
+    text, and two different texts are both kept. Two machines can hand out the
+    same id to different threads: both stay, the incoming one renumbered.
+    None when the text around the table collides.
+    """
+    (o, o_top, o_end), (a, a_top, a_end), (b, b_top, b_end) = map(_todo_rows, (base, current, incoming))
+    top = _merge_lines(o_top, a_top, b_top, False, bool(o_top.strip()))
+    end = _merge_lines(o_end, a_end, b_end, False, bool(o_end.strip()))
+    if top is None or end is None:
+        return None
+    cells = lambda row: [c.strip() for c in re.split(r"(?<!\\)\|", row)[1:-1]]
+    words = lambda row: cells(row)[2:3]
+    # ISO dates sort as text; on a tie the closed row, then the current side.
+    newest = lambda x, y: max(x, y, key=lambda row: (cells(row)[-1], cells(row)[1:2] != ["open"]))
+    out: List[str] = []
+    extra: List[str] = []
+    for key in dict.fromkeys([*a, *b]):
+        old, mine, theirs = o.get(key), a.get(key), b.get(key)
+        if mine is None or theirs is None:
+            row = mine or theirs
+            if row != old:  # new here, or edited here and removed there; unchanged means the other side removed it
+                out.append(row)
+        elif mine == theirs or theirs == old:
+            out.append(mine)
+        elif mine == old:
+            out.append(theirs)
+        elif words(mine) == words(theirs) or (old is not None and cells(mine)[-1] != cells(theirs)[-1]):
+            out.append(newest(mine, theirs))
+        else:
+            out.append(mine)
+            extra.append(theirs)
+    taken = max((int(TODO_ROW.match(row).group(2)) for row in [*o.values(), *a.values(), *b.values()]), default=0)
+    for row in extra:
+        if any(words(kept) == words(row) for kept in out):
+            continue
+        taken += 1
+        out.append(TODO_ROW.sub(f"| t{taken} |", row, count=1))
+    return "\n".join(part for part in (top.rstrip("\n"), "\n".join(out), end.strip("\n")) if part) + "\n"
+
+
 TAKEAWAYS = re.compile(r"^## Key Takeaways[^\n]*\n(?:(?!## ).*(?:\n|$))*", re.M)
 
 
@@ -186,7 +257,10 @@ def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
             return None
         if block is not None:
             front[key] = block
-    body = _merge_lines(body_base, a_body, b_body, union, inserts)
+    if path == TODOS:
+        body = _merge_todos(body_base, a_body, b_body)
+    else:
+        body = _merge_lines(body_base, a_body, b_body, union, inserts)
     if body is None:
         return None
     return "---\n" + "\n".join(front.values()) + "\n---\n" + body

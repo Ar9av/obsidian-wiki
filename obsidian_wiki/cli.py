@@ -126,7 +126,8 @@ def bootstrap_dir() -> Path | None:
 
 
 def list_skills() -> list[str]:
-    return sorted(p.name for p in skills_dir().iterdir() if p.is_dir())
+    """Names of the bundled skills: folders holding a SKILL.md, not tool leftovers such as `.prismor/`."""
+    return sorted(p.name for p in skills_dir().iterdir() if (p / "SKILL.md").is_file())
 
 
 # ── Skill installation ───────────────────────────────────────────────────────
@@ -178,8 +179,8 @@ def install_skills(
     global _SYMLINK_FALLBACK
     installed = 0
     install_mode = "copy" if _SYMLINK_FALLBACK else mode
-    for skill in sorted(p for p in src_root.iterdir() if p.is_dir()):
-        name = skill.name
+    for name in list_skills():
+        skill = src_root / name
         if subset is not None and name not in subset:
             continue
         link_path = target_dir / name
@@ -2344,6 +2345,7 @@ def cmd_staging(args: argparse.Namespace) -> int:
         list_staged,
         log_decisions,
         promote,
+        review_floor,
         risks,
         triage,
     )
@@ -2355,9 +2357,7 @@ def cmd_staging(args: argparse.Namespace) -> int:
 
     raw = config.get("WIKI_REVIEW_MIN_CONFIDENCE") or _read_config_value("WIKI_REVIEW_MIN_CONFIDENCE")
     try:
-        floor = float(raw) if raw else REVIEW_MIN_CONFIDENCE
-        if not 0 <= floor <= 1:
-            raise ValueError
+        floor = review_floor(raw)
     except ValueError:
         print(f"error: WIKI_REVIEW_MIN_CONFIDENCE must be a number from 0 to 1, not {raw!r}", file=sys.stderr)
         if args.staging_action == "triage":  # nothing goes live on a guess; reviewing by hand still works

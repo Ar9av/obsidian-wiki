@@ -30,6 +30,42 @@ FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
 # following indented lines, not on this line.
 BLOCK_SCALAR_RE = re.compile(r"^[>|][+-]?\d*$")
 
+#: Chinese characters, Japanese kana and Korean syllables, for use inside a regex class.
+CJK_CHARS = r"\u3005\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\U00020000-\U0003ffff"
+CJK_RE = re.compile(f"[{CJK_CHARS}]+")
+# Question wording that says nothing about the topic. Longest first.
+_CJK_QUESTION_RE = re.compile(
+    "為什麼|为什么|是什麼|是什么|什麼是|什么是|怎麼做|怎么做|怎麼樣|怎么样|是多少"
+    "|什麼|什么|如何|怎麼|怎么|怎樣|怎样|多少|哪些|是否"
+    "|とは|ですか|ますか|なぜ|どうやって"
+)
+
+
+def cjk_split(words: Iterable[str]) -> list[str]:
+    """Replace each word holding Chinese, Japanese or Korean text with searchable parts.
+
+    Those scripts are written without spaces (or, in Korean, with particles attached),
+    so a whole question arrives as one "word" that no page contains. Each run is kept
+    whole, for exact hits, and also cut into overlapping two-character pairs. Match the
+    parts as plain substrings: there is no word boundary inside a run. Other words
+    pass through unchanged.
+    """
+    # ponytail: pairs, not real word segmentation; a pair straddling two words is noise. Use a segmenter if precision needs it.
+    words = list(words)
+    if not any(CJK_RE.search(word) for word in words):
+        return words
+    out: list[str] = []
+    for word in words:
+        if not CJK_RE.search(word):
+            out.append(word)
+            continue
+        out.extend(re.findall(r"[\w./+#-]*\w", CJK_RE.sub(" ", word)))
+        for run in CJK_RE.findall(word):
+            out.append(run)
+            for piece in _CJK_QUESTION_RE.split(run):
+                out.extend(piece[i:i + 2] for i in range(max(len(piece) - 1, 1)) if piece)
+    return list(dict.fromkeys(out))
+
 
 def split_frontmatter(text: str) -> tuple[str, str]:
     """(frontmatter, body); frontmatter is "" when the page has none."""

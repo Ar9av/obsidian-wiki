@@ -234,6 +234,15 @@ def promote(
 #: one blog post scores 0.45. The default holds the first and lets the second through.
 REVIEW_MIN_CONFIDENCE = 0.4
 
+
+def review_floor(raw: str | None) -> float:
+    """``WIKI_REVIEW_MIN_CONFIDENCE`` as a number, or ``ValueError`` when it is not one from 0 to 1."""
+    floor = float(raw) if raw else REVIEW_MIN_CONFIDENCE
+    if not 0 <= floor <= 1:
+        raise ValueError(raw)
+    return floor
+
+
 #: An update that keeps under 70% of a page's text has probably dropped knowledge.
 #: Pages under 500 characters are left out: there, one trimmed sentence crosses the line.
 MIN_KEPT = 0.7

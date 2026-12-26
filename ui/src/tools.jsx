@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Alert, AlertDescription, AlertIcon, Badge, Box, Button, Code, Flex, FormControl, FormHelperText, FormLabel, HStack, Input,
+  Alert, AlertDescription, AlertIcon, Badge, Box, Button, Checkbox, Code, Flex, FormControl, FormHelperText, FormLabel, HStack, Input,
   InputGroup, InputRightElement, Link, Select, SimpleGrid, Spinner, Stack, Stat, StatLabel, StatNumber, Switch, Tab, TabList,
   TabPanel, TabPanels, Tabs, Text, Textarea, Wrap, WrapItem, useColorModeValue, useToast,
 } from '@chakra-ui/react'
@@ -81,6 +81,17 @@ export function InboxView() {
     refresh()
   }
   const items = inbox.data?.items ?? []
+  // Selection holds names; ones that left _raw/ since (ingested, removed) drop out on their own.
+  const [picked, setPicked] = useState(new Set())
+  const chosen = items.filter((it) => picked.has(it.name)).map((it) => it.name)
+  const toggle = (name, on) => setPicked((p) => { const n = new Set(p); on ? n.add(name) : n.delete(name); return n })
+  const removeChosen = async () => {
+    if (!window.confirm(`Delete ${chosen.length} file${chosen.length > 1 ? 's' : ''} from _raw/? This cannot be undone.`)) return
+    const failed = []
+    for (const name of chosen) await api.post('/v1/inbox/remove', { name }).catch(() => failed.push(name))
+    if (failed.length) toast({ status: 'error', title: `Could not remove ${failed.length}`, description: failed.join(', ') })
+    setPicked(new Set()); refresh()
+  }
   return (
     <>
       <Header title="Inbox" description="Everything here waits in _raw/. The next wiki-ingest reads it, writes linked pages, and archives the originals.">
@@ -117,8 +128,21 @@ export function InboxView() {
             </Tabs>
           </Section>
           <Section title={`Waiting in _raw/ · ${items.length}`}>
+            {items.length > 0 && (
+              <HStack mb="3" spacing="3" wrap="wrap">
+                <Checkbox isChecked={chosen.length === items.length} isIndeterminate={chosen.length > 0 && chosen.length < items.length}
+                  onChange={(e) => setPicked(new Set(e.target.checked ? items.map((it) => it.name) : []))}>
+                  <Text fontSize="sm">{chosen.length ? `${chosen.length} selected` : 'Select all'}</Text>
+                </Checkbox>
+                {chosen.length > 0 && <>
+                  <IngestButton files={chosen} onDone={() => { setPicked(new Set()); refresh() }} />
+                  <Button size="sm" variant="outline" colorScheme="red" leftIcon={<Trash2 size={14} />} onClick={removeChosen}>Remove selected</Button>
+                </>}
+              </HStack>
+            )}
             {inbox.error ? <Text color="red.400">{inbox.error}</Text> : !inbox.data ? <Loading /> : (
-              <DataTable empty="Nothing waiting. Add something above." head={['File', 'Size', 'Added', '']} rows={items.map((it) => [
+              <DataTable empty="Nothing waiting. Add something above." head={['', 'File', 'Size', 'Added', '']} rows={items.map((it) => [
+                <Checkbox isChecked={picked.has(it.name)} onChange={(e) => toggle(it.name, e.target.checked)} aria-label={`Select ${it.name}`} />,
                 it.text && it.name.endsWith('.md') ? <Link href={pageHref(it.path)}>{it.name}</Link> : <Text>{it.name}</Text>,
                 <Text whiteSpace="nowrap" color="muted">{it.size < 1024 ? `${it.size} B` : `${Math.round(it.size / 1024)} KB`}</Text>,
                 <Text whiteSpace="nowrap" color="muted">{it.modified.slice(0, 10)}</Text>,
@@ -149,9 +173,9 @@ function useJobs() {
   return [state, load]
 }
 
-async function runJob(task, toast) {
+async function runJob(task, toast, files) {
   try {
-    const job = await api.post('/v1/jobs', { task })
+    const job = await api.post('/v1/jobs', { task, files })
     toast({ status: 'info', title: `${job.label} started`, description: 'Claude Code is working on the vault. Follow it under Actions.' })
     return job
   } catch (e) {
@@ -160,7 +184,7 @@ async function runJob(task, toast) {
   }
 }
 
-function IngestButton({ disabled, onDone }) {
+function IngestButton({ disabled, onDone, files }) {
   const toast = useToast()
   const [jobs, reload] = useJobs()
   const running = jobs?.jobs.find((j) => j.task === 'ingest' && j.status === 'running')
@@ -169,8 +193,8 @@ function IngestButton({ disabled, onDone }) {
   if (jobs && !jobs.agent) return <Text fontSize="xs" color="muted" maxW="64">Run <Code fontSize="xs">/wiki-ingest</Code> in your agent to ingest these.</Text>
   return (
     <Button size="sm" colorScheme="purple" leftIcon={running ? <Spinner size="xs" /> : <Play size={14} />} isDisabled={disabled || Boolean(running)}
-      onClick={async () => { if (await runJob('ingest', toast)) reload() }}>
-      {running ? 'Ingesting…' : 'Ingest now'}
+      onClick={async () => { if (await runJob('ingest', toast, files)) reload() }}>
+      {running ? 'Ingesting…' : files ? `Ingest ${files.length} with AI` : 'Ingest now'}
     </Button>
   )
 }

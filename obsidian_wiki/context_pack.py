@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
 from obsidian_wiki.temporal import is_current, superseded_target
-from obsidian_wiki.vault import BLOCK_SCALAR_RE, iter_md, split_frontmatter
+from obsidian_wiki.vault import BLOCK_SCALAR_RE, CJK_CHARS, CJK_RE, cjk_split, iter_md, split_frontmatter
 
 
 DEFAULT_BUDGET = 8_000
@@ -256,15 +256,18 @@ def _stem(raw: str) -> str:
 def _terms(topic: str) -> tuple[str, ...]:
     # Sentence punctuation is not part of a word: "why." would otherwise be a
     # rare term that matches almost nothing and so gets a huge weight.
-    stripped = (raw.rstrip(".,:;!?") for raw in _TOKEN_RE.findall(topic))
+    stripped = (raw.rstrip(".,:;!?") for raw in cjk_split(_TOKEN_RE.findall(topic)))
     words = (raw for raw in stripped if raw and raw.casefold() not in _QUERY_STOP_WORDS)
     return tuple(dict.fromkeys(_stem(raw) for raw in words))
 
 
 @functools.lru_cache(maxsize=1024)
 def _term_re(term: str) -> re.Pattern[str]:
-    """Match a term only at a word start: "host" finds "hosting", "rent" skips "current"."""
-    return re.compile(r"(?<!\w)" + re.escape(term))
+    """Match a term only at a word start: "host" finds "hosting", "rent" skips "current".
+
+    CJK text has no spaces, so a CJK term matches anywhere and a Latin one may follow a CJK character.
+    """
+    return re.compile(("" if CJK_RE.match(term) else rf"(?<![^\W{CJK_CHARS}])") + re.escape(term))
 
 
 def _idf(pages: list[PageRecord], terms: Iterable[str]) -> dict[str, float]:
