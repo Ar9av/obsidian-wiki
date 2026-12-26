@@ -54,7 +54,7 @@ The deterministic `lint`, `trust-record`, and `trust-check` commands use the sam
 | `OBSIDIAN_SOURCES_DIR` | Comma-separated source directories to ingest documents from | *(empty)* |
 | `OBSIDIAN_CATEGORIES` | Wiki page categories (directories created in the vault) | `concepts,entities,skills,references,synthesis,journal` |
 | `OBSIDIAN_MAX_PAGES_PER_INGEST` | Max pages created or updated per ingest | `15` |
-| `OBSIDIAN_LINK_FORMAT` | `wikilink` → `[[concepts/foo]]`, or `markdown` → `` [text](path.md) ``. Affects future writes only — existing content is never migrated | `wikilink` |
+| `OBSIDIAN_LINK_FORMAT` | `wikilink` gives `[[concepts/foo]]`, `markdown` gives `` [text](path.md) ``. Affects future writes only — existing content is never migrated | `wikilink` |
 | `OBSIDIAN_RAW_DIR` | Staging directory inside the vault for unprocessed drafts | `_raw` |
 | `LINT_SCHEDULE` | Health-check frequency: `daily` \| `weekly` \| `manual` | `weekly` |
 | `OBSIDIAN_HOT_MAX_WORDS` | Enforced word cap for the generated `hot.md` (content only) | `500` |

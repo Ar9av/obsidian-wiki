@@ -46,8 +46,8 @@ obsidian-wiki sessions-build --k 12 --min-sim 0.12 --mutual
 
 | Flag | Effect |
 |---|---|
-| `--k N` | Neighbours per session (default 8). Higher → denser graph, larger clusters |
-| `--min-sim F` | Minimum cosine similarity for an edge (default 0.08). Higher → fewer, stronger links |
+| `--k N` | Neighbours per session (default 8). Higher means a denser graph and larger clusters |
+| `--min-sim F` | Minimum cosine similarity for an edge (default 0.08). Higher means fewer, stronger links |
 | `--mutual` | Keep only mutual kNN edges — tighter, smaller, more precise clusters |
 | `--half-life D` | Recency half-life in days (default 90) |
 | `--since DATE` | Only read sessions modified on or after an ISO date |

@@ -224,7 +224,7 @@ snapshots:
 
 `illegal_lifecycle_transitions` compares each page's current `lifecycle` against the value recorded in `_meta/trust-ledger.json` at its last review, and flags moves the state machine forbids: any state falling back to `draft` (only ingest sets `draft`), and any exit from `archived` (a restore is a deliberate delete-and-recreate, not a transition).
 
-`draft → verified` is deliberately **not** flagged — ledger snapshots are sparse, so a legitimate intermediate `reviewed` may have happened between two reviews.
+`draft` to `verified` is deliberately **not** flagged — ledger snapshots are sparse, so a legitimate intermediate `reviewed` may have happened between two reviews.
 
 The check warns by default and fails only under `--strict-trust`. Pages whose ledger entry predates the `lifecycle` field carry no baseline and are skipped silently, so existing vaults behave exactly as before until their next `trust-record`.
 
@@ -502,7 +502,7 @@ obsidian-wiki memory status --json
 
 ### Timestamps
 
-`memory now` prints the stamp a skill should write into `created:` / `updated:`: UTC in the `Z` spelling by default, or — when the frontmatter of `index.md` carries `timezone: America/Detroit` — that zone, with its own offset for the instant. `--date` prints the bare calendar day. The same clock stamps the log, `hot.md`, the `_meta/` tables, and backup directory names, and `memory status` shows the zone in use. A zone name Python cannot resolve is an error, not a UTC stamp. See [Memory Surface → Timestamps](memory.md#timestamps-and-the-vaults-timezone).
+`memory now` prints the stamp a skill should write into `created:` / `updated:`: UTC in the `Z` spelling by default, or — when the frontmatter of `index.md` carries `timezone: America/Detroit` — that zone, with its own offset for the instant. `--date` prints the bare calendar day. The same clock stamps the log, `hot.md`, the `_meta/` tables, and backup directory names, and `memory status` shows the zone in use. A zone name Python cannot resolve is an error, not a UTC stamp. See [Memory Surface: Timestamps](memory.md#timestamps-and-the-vaults-timezone).
 
 ```bash
 obsidian-wiki memory now            # 2026-10-10T14:40:37-04:00
@@ -735,7 +735,7 @@ obsidian-wiki undo --pending   # roll back what the last ingest wrote
 obsidian-wiki sync-setup https://github.com/you/my-wiki.git
 ```
 
-See [Configuration → Syncing your vault to GitHub](configuration.md#syncing-your-vault-to-github).
+See [Configuration: Syncing your vault to GitHub](configuration.md#syncing-your-vault-to-github).
 
 ## Trust ledger
 
@@ -774,7 +774,7 @@ Available for automation, scripting, and debugging. Skills call some of these in
 | `projects-check <vault> [--pretty]` | How far each `.manifest.json` `projects` entry has drifted from its checkout: `behind` (with a commit count), `current`, `unreachable` (the recorded sha no longer resolves or is no longer an ancestor — history was rewritten), `unsynced` (no `last_commit_synced` yet), `unavailable` (no usable checkout on this machine). Exits **2** when anything is `behind` or `unreachable`, so a scheduled run can branch on it; `unavailable`/`unsynced` exit 0, because an absent checkout is an absence of evidence, not a finding |
 | `cache-hash <path>` | Compute a file or directory hash (no manifest I/O) |
 | `ast-extract <path>` | Extract classes, functions, and imports from code — no LLM, no API calls |
-| `code-understand --project <dir> [--backend auto\|builtin\|codegraph\|graphify] [--since <sha>] [--changed <file>...] [--max-symbols N] [--pretty]` | Emit a ranked code-understanding focus map (symbols + file:line citations) for a project; CodeGraph when available, then an existing Graphify `graphify-out/graph.json`, built-in AST + rg otherwise. `--backend` beats the resolved `CODE_UNDERSTANDING_*` config (env → project `.env` → global config). Used by wiki-update Step 3b. |
+| `code-understand --project <dir> [--backend auto\|builtin\|codegraph\|graphify] [--since <sha>] [--changed <file>...] [--max-symbols N] [--pretty]` | Emit a ranked code-understanding focus map (symbols + file:line citations) for a project; CodeGraph when available, then an existing Graphify `graphify-out/graph.json`, built-in AST + rg otherwise. `--backend` beats the resolved `CODE_UNDERSTANDING_*` config (env, then project `.env`, then global config). Used by wiki-update Step 3b. |
 
 ```bash
 obsidian-wiki graph-query /path/to/vault "transformer architecture" --pretty

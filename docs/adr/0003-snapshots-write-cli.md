@@ -29,7 +29,7 @@ Lint unwraps and may append `.md` before compare when the path has no suffix. Ne
 
 Path prefer (writers and `cache-update` key, **not** a flatten of nested archives): if the operator path already contains `_archived` and that file exists, **keep it**. Basename prefer (`_raw/_archived/<name>`) only when the CLI path is a stale `_raw/<name>.md` and the flat archived file exists.
 
-`cache-update` stays **manifest-only**. Hash **after** prefer (the staging path may be gone). When prefer changes `_raw/<name>.md` → `_raw/_archived/<name>.md`, re-key that entry **without** `--key`, for **both** manifest `sources` shapes (dict keyed by path, and the ingest list of `{path: …}` objects). Do not broadly re-key other portable paths. CLI JSON `"key"` is the **stored** archive key, not `stored_key(staging)`. Skills should pass the archived filesystem path.
+`cache-update` stays **manifest-only**. Hash **after** prefer (the staging path may be gone). When prefer changes `_raw/<name>.md` to `_raw/_archived/<name>.md`, re-key that entry **without** `--key`, for **both** manifest `sources` shapes (dict keyed by path, and the ingest list of `{path: …}` objects). Do not broadly re-key other portable paths. CLI JSON `"key"` is the **stored** archive key, not `stored_key(staging)`. Skills should pass the archived filesystem path.
 
 ## Archive wikilinks are not wiki edges
 
@@ -58,7 +58,7 @@ Before stem collapse, if the wikilink inner path (alias/`#` stripped, `.md` opti
 
 - **Never mutate `sources:`** or the page body.
 - **`snapshots:` stays optional** and material for trust fingerprints (not volatile). Writes that change bytes **stale** reviewed pages; document on the CLI. Do not auto `trust-record`.
-- Unusable JSON (parse error, missing `findings`) → non-zero, **no writes**. After `--apply` starts, **no rollback**: stop on first write error (`OSError` or missing-frontmatter `ValueError`), print pages already written, remaining mismatches stay for the next lint.
+- Unusable JSON (parse error, missing `findings`): non-zero, **no writes**. After `--apply` starts, **no rollback**: stop on first write error (`OSError` or missing-frontmatter `ValueError`), print pages already written, remaining mismatches stay for the next lint.
 - Shared write module (invert stays in `provenance.py`). Both CLIs call it.
 - Skill templates (`wiki-ingest` / `llm-wiki`): after a file was archived, `snapshots set` then `cache-update` on the archived path. `/wiki-lint` may dry-run `snapshots apply --from-json` and only pass `--apply` with explicit user confirmation; **`--consolidate` does not**.
 

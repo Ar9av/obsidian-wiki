@@ -10,7 +10,7 @@ Wiki page YAML `sources:` stays the **append-on-ingest** portable-key list skill
 
 - **Rewrite `sources:` to snapshot wikilinks or drop URLs.** Rejected: breaks contract v2, trust fingerprints, OKF `resource` (first `http(s)` in `sources:`), and human citations. Additive `snapshots:` leaves exporters and CI readers of `sources:` alone.
 - **Name the field `raw_sources`.** Rejected: “raw” already means Layer 1 and `_raw/` staging.
-- **Persist `citations.json`.** Rejected: second source of truth. Invert after `json.load`; prove with a ~10k-key fixture. Gated in-memory `url:` → clip scan once per lint.
+- **Persist `citations.json`.** Rejected: second source of truth. Invert after `json.load`; prove with a ~10k-key fixture. Gated in-memory `url:` to clip scan once per lint.
 - **Standalone skill script / new backfill skill.** Rejected: `lint_vault()` already walks pages; `/wiki-lint` should consume the CLI report when present.
 - **Pair YAML `sources:` strings to filenames.** Rejected: those strings are not ledger keys; `snapshots:` membership is invert only.
 - **Put `snapshots:` on the `REQUIRED_FRONTMATTER` fail tuple.** Rejected: optional by design. `/ingest-url` with no file has no snapshot; legacy pages must not fail. When invert is non-empty, **warn** (trust-style), never `missing_frontmatter` fail.
@@ -18,11 +18,11 @@ Wiki page YAML `sources:` stays the **append-on-ingest** portable-key list skill
 ## Compatibility
 
 - **Never mutate `sources:`** in lint or apply for this feature.
-- **`snapshots:` is optional distill provenance.** Not in `REQUIRED_FRONTMATTER`. Resolved invert empty → no finding. Resolved invert non-empty and field missing or wrong → **warn** only. Do **not** include this finding in `--strict` until an explicit flag exists. Owner/`strict_snapshots` may fail later if they want.
+- **`snapshots:` is optional distill provenance.** Not in `REQUIRED_FRONTMATTER`. Resolved invert empty: no finding. Resolved invert non-empty and field missing or wrong: **warn** only. Do **not** include this finding in `--strict` until an explicit flag exists. Owner/`strict_snapshots` may fail later if they want.
 - Invert unions **`pages_produced` and `pages_created`**. Finding shows expected vs actual `snapshots:`; the write CLI (ADR 0003) is opt-in and does not treat the ledger as license to edit `sources:`.
 - **`--consolidate` does not apply this finding.** The write CLI is a separate opt-in (ADR 0003); consolidate never grows that opt-in.
-- Unique `url:` → archive and stale `_raw/` → `_raw/_archived/` affect **`snapshots:` only**. Lint **compare** may basename-prefer; **writers** keep nested `_archived` paths that exist (ADR 0003).
-- Archive wikilinks: an inner path under `_raw/_archived/` is **never** a wiki slug (ADR 0003). Existing file → not `broken_links`, not a graph edge. Missing file → `broken_links` with the vault-relative posix path (`.md` included), never the last segment. Last-segment slug must not attach `[[_raw/_archived/attention]]` to `concepts/attention.md`.
+- Unique `url:` to archive and stale `_raw/` to `_raw/_archived/` affect **`snapshots:` only**. Lint **compare** may basename-prefer; **writers** keep nested `_archived` paths that exist (ADR 0003).
+- Archive wikilinks: an inner path under `_raw/_archived/` is **never** a wiki slug (ADR 0003). Existing file: not `broken_links`, not a graph edge. Missing file: `broken_links` with the vault-relative posix path (`.md` included), never the last segment. Last-segment slug must not attach `[[_raw/_archived/attention]]` to `concepts/attention.md`.
 - Prefer CLI; grep fallback if `obsidian-wiki` is missing.
 - `CONTEXT.md` is local glossary.
 
