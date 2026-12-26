@@ -52,11 +52,21 @@ def page_path(vault: Path, folder: str, title: str, ascii_stem: str) -> str:
 
     Pages used to be named by `ascii_stem` alone. One still there under the same
     title stays the page for that title, so an update doesn't fork it.
+
+    Names leave symbols out, so `C++` and `C#` are both `c`. The first page keeps
+    that name, and another title gets a digest after it instead of replacing it.
     """
-    path, old = f"{folder}/{page_stem(title, ascii_stem)}.md", f"{folder}/{ascii_stem}.md"
+    stem = page_stem(title, ascii_stem)
+    path, old = f"{folder}/{stem}.md", f"{folder}/{ascii_stem}.md"
     if path != old and not (vault / path).exists() and _has_title(vault / old, title):
         return old
-    return path
+    digest = hashlib.sha256(_title_key(title).encode("utf-8")).hexdigest()
+    own = [f"{folder}/{stem}-{digest[:size]}.md" for size in (8, 16)]
+    for page in (*own, path):
+        if _has_title(vault / page, title):
+            return page
+    # A title can also spell out another one's digest (`C 951a4d36`), hence the longer name.
+    return next((page for page in (path, *own) if not (vault / page).exists()), own[-1])
 
 
 def _has_title(page: Path, title: str) -> bool:
@@ -65,8 +75,15 @@ def _has_title(page: Path, title: str) -> bool:
     except OSError:
         return False
     found = str(parse_frontmatter(split_frontmatter(text)[0]).get("title") or "")
-    return _one_line(found) == _one_line(title)
+    return _title_key(found or page.stem) == _title_key(title)
 
 
-def _one_line(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).split())
+def _title_key(title: str) -> str:
+    """What makes two titles different pages: letters, digits, and symbols such as `+` and `#`.
+
+    Case, spacing, emoji and the punctuation of a sentence don't, so an update
+    that writes `What’s new` for `What's new?` still finds its page.
+    """
+    text = unicodedata.normalize("NFC", GLYPH_SELECTORS.sub("", title.lower()))
+    kept = (c if _in_name(c) or c in "#%&*@" or unicodedata.category(c) in ("Sm", "Sc") else " " for c in text)
+    return " ".join("".join(kept).split()) or " ".join(text.split())

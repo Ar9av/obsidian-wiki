@@ -400,10 +400,15 @@ rough capture you intend to promote with `wiki-ingest` later — the same role `
 The slug keeps letters and digits of every script (`JWT 만료 정책` becomes `jwt-만료-정책.md`), for the
 category folder too. A non-ASCII name that would pass 180 bytes is cut and ends in a short hash, and a title
 with no letter or digit, such as an emoji, becomes `untitled-<hash>.md`. Earlier versions kept only `a-z0-9`:
-a page they saved as, say, `jwt.md` or `untitled.md` is still the one updated when you write its exact title
+a page they saved as, say, `jwt.md` or `untitled.md` is still the one updated when you write its title
 to the same category. Pages in a category whose folder name changed (`개념` was `untitled/`) stay in the
 old folder, and writing one again creates a second copy in the new folder; `obsidian-wiki lint` lists
 such pairs under `duplicate_titles`.
+
+Titles that shorten to the same name keep separate pages: after `C++` is saved as `c.md`, `C#` is saved as
+`c-<hash>.md`. Titles that differ only in case, spacing, emoji or sentence punctuation (`What's new?`,
+`What’s new`) are one page. A link goes by file name, as in Obsidian, where `[[C#]]` means the page `C`, so
+link to such a page with the returned `path`: `[[c-<hash>|C#]]`.
 
 `POST /v1/pages` writes exactly what you send. It does not distil, dedupe, or cross-link — those are
 the agent's job, via the `wiki-capture` and `cross-linker` skills. Call `POST /v1/memory/sync`
