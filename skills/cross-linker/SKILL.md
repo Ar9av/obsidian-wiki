@@ -94,11 +94,15 @@ Only act on **EXTRACTED** and **INFERRED** candidates. Include the confidence la
 
 ## Step 4: Apply Links
 
-**Pre-write snapshot** — before the first file write, check whether the vault itself is the root of a Git repository. Merely being a subdirectory of a larger repository does not qualify: running `git add -A` there could capture unrelated files. If the vault is not a standalone Git repository, skip this step silently — no nagging, no suggesting `git init`.
+**Pre-write snapshot** — before the first file write, check whether the vault itself is the root of a Git repository. Merely being a subdirectory of a larger repository does not qualify: rolling back there could discard unrelated work. If the vault is not a standalone Git repository, skip this step silently — no nagging, no suggesting `git init`.
 
 ```bash
 VAULT_REAL_PATH=$(cd "$OBSIDIAN_VAULT_PATH" && pwd -P)
 VAULT_GIT_ROOT=$(git -C "$OBSIDIAN_VAULT_PATH" rev-parse --show-toplevel 2>/dev/null || true)
+# Git for Windows prints C:/... where `pwd -P` prints /c/..., so spell both the same way.
+if [ -n "$VAULT_GIT_ROOT" ]; then
+  VAULT_GIT_ROOT=$(cd "$VAULT_GIT_ROOT" && pwd -P)
+fi
 SNAPSHOT_SHA=""
 
 if [ -n "$VAULT_GIT_ROOT" ] && [ "$VAULT_GIT_ROOT" = "$VAULT_REAL_PATH" ]; then
@@ -107,20 +111,14 @@ if [ -n "$VAULT_GIT_ROOT" ] && [ "$VAULT_GIT_ROOT" = "$VAULT_REAL_PATH" ]; then
     && [ -z "$(git -C "$OBSIDIAN_VAULT_PATH" ls-files --others --exclude-standard)" ]; then
     SNAPSHOT_SHA=$(git -C "$OBSIDIAN_VAULT_PATH" rev-parse HEAD)
   else
-    if ! git -C "$OBSIDIAN_VAULT_PATH" add -A; then
-      echo "Pre-write snapshot failed; abort the skill without writing any vault files." >&2
-      exit 1
-    fi
-    if ! git -C "$OBSIDIAN_VAULT_PATH" commit -m "pre-cross-linker snapshot" --quiet; then
-      echo "Pre-write snapshot failed; abort the skill without writing any vault files." >&2
-      exit 1
-    fi
-    SNAPSHOT_SHA=$(git -C "$OBSIDIAN_VAULT_PATH" rev-parse HEAD)
+    git -C "$OBSIDIAN_VAULT_PATH" status --short >&2
+    echo "The vault has uncommitted changes; abort the skill without writing any vault files." >&2
+    exit 1
   fi
 fi
 ```
 
-The clean-repository branch deliberately avoids calling `git commit`, so "nothing to commit" is not treated as an error. If `git add` or `git commit` fails, stop before editing the vault; never continue without the promised snapshot.
+The snapshot is the current `HEAD` of a clean tree; this step never commits. If the tree has uncommitted changes, stop before editing the vault, show the user the list, and ask them to commit first (`obsidian-wiki sync` commits without secret files, then pushes), then run the skill again. Do not commit, stash, or discard their changes unless they ask you to.
 
 If `SNAPSHOT_SHA` is non-empty and the skill writes files, include the SHA in the final report. To discard the entire run, after confirming there are no later changes worth keeping, the user can run:
 

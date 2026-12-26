@@ -18,6 +18,8 @@ from typing import Iterable
 #: `iter_md`; this list adds the non-hidden equivalents.
 SKIP_DIRS = frozenset({
     "_raw", "_archived", "_staging", "_archives",
+    # A folder's split index files (memory.INDEX_SPLIT_DIR): catalogs, not pages.
+    "_index",
     ".obsidian", ".git", "venv", "node_modules", "__pycache__",
 })
 

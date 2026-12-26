@@ -194,6 +194,40 @@ class TestExtractFile:
         g = extract_file(src)
         assert {n.label for n in g.nodes if n.kind == "import"} == {"react"}
 
+    @pytest.mark.parametrize("name", ["app.ts", "app.js"])
+    def test_import_name_list_over_several_lines(self, tmp_path, name):
+        src = tmp_path / name
+        src.write_text("\n".join([
+            "import {",
+            "  useEffect,",
+            "  useState,",
+            "} from 'react';",
+            "import React, {",
+            "  memo,",
+            '} from "react-dom";',
+            "import {",
+            "  helper,",
+            "} from './utils';",
+            "import { z } from 'zod';",
+            "",
+            "export function App() {}",
+        ]))
+        g = extract_file(src)
+        assert {n.label for n in g.nodes if n.kind == "import"} == {"react", "react-dom", "zod"}
+        assert "App" in {n.label for n in g.nodes if n.kind == "function"}
+
+    def test_open_import_list_in_a_comment_keeps_later_imports(self, tmp_path):
+        src = tmp_path / "doc.ts"
+        src.write_text("/*\nimport {\n*/\nimport x from 'react';\n")
+        g = extract_file(src)
+        assert {n.label for n in g.nodes if n.kind == "import"} == {"react"}
+
+    def test_typescript_type_import_name_list_over_several_lines(self, tmp_path):
+        src = tmp_path / "types.ts"
+        src.write_text("import type {\n  Config,\n  Plugin,\n} from '@scope/vite';\n")
+        g = extract_file(src)
+        assert {n.label for n in g.nodes if n.kind == "import"} == {"vite"}
+
     def test_go_import_group_on_one_line(self, tmp_path):
         src = tmp_path / "one.go"
         src.write_text('package p\n\nimport ("fmt") // std\n\nvar x = "add"\n')

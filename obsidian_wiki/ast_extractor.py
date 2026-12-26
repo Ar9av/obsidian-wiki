@@ -121,6 +121,8 @@ class LangSpec:
     docstring_pat: str = ""  # line immediately after def/class
     import_block_open: str = ""  # line that opens a multi-line import list
     import_block_pat: str = ""   # one entry inside that list (until a line starting with ")")
+    import_list_open: str = ""   # line that opens a `{ ... }` name list left unclosed
+    import_list_close: str = ""  # the line that closes the list and names the module
 
 
 LANGUAGES: list[LangSpec] = [
@@ -146,6 +148,8 @@ LANGUAGES: list[LangSpec] = [
             r"""^(?:const|let|var)\s+\w+\s*=\s*require\s*\(['"]([^'"]+)['"]\)""",
         ),
         inherit_pat=r"^class\s+(\w+)\s+extends\s+(\w+)",
+        import_list_open=r"""^import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}'"]*$""",
+        import_list_close=r"""\}\s*from\s+['"]([^'"]+)['"]""",
     ),
     LangSpec(
         name="typescript",
@@ -154,6 +158,8 @@ LANGUAGES: list[LangSpec] = [
         func_pat=r"^(?:export\s+)?(?:async\s+)?function\s+(\w+)|^(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s+)?\(",
         import_pats=(r"""^import\s+.*?from\s+['"]([^'"]+)['"]""",),
         inherit_pat=r"^(?:export\s+)?class\s+(\w+)\s+extends\s+(\w+)",
+        import_list_open=r"""^import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}'"]*$""",
+        import_list_close=r"""\}\s*from\s+['"]([^'"]+)['"]""",
     ),
     LangSpec(
         name="go",
@@ -318,6 +324,7 @@ def extract_file(path: Path, root: Path | None = None) -> Graph:
 
     lines = text.splitlines()
     in_import_block = False
+    in_import_list = False
     for i, line in enumerate(lines, start=1):
         stripped = line.rstrip()
 
@@ -347,6 +354,16 @@ def extract_file(path: Path, root: Path | None = None) -> Graph:
 
         # Imports
         import_pats, subject = spec.import_pats, stripped
+        if spec.import_list_open:
+            # A formatter splits a long `import { a, b } from "x"` over several
+            # lines; the module only shows up on the line with the closing brace.
+            # The one-line patterns stay on, so an `import {` inside a comment
+            # cannot hide the imports that follow it.
+            if in_import_list and "}" in stripped:
+                import_pats = (spec.import_list_close, *import_pats)
+                in_import_list = False
+            if re.match(spec.import_list_open, stripped):
+                in_import_list = True
         if spec.import_block_open:
             # A comment may sit between the keyword, the alias and the path
             # (`import . /* c */ "unsafe"`), so match the code without comments.

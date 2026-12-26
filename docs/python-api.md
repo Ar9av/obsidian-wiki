@@ -55,6 +55,8 @@ Writing an existing title updates that page and keeps its original `created` dat
 
 A derived title is deliberately dumb: the opening sentence, capped in words and characters, because it becomes a filename. Pass `title=` when you want a good one.
 
+The filename keeps letters and digits of every script: `JWT 만료 정책` becomes `jwt-만료-정책.md`. A page that an earlier version saved under an ASCII-only name (`jwt.md`, `note.md`) is still the one updated when you add its title to the same category. If another title already has the name (`C++` and `C#` are both `c.md`), the new page gets a short hash after it; link to it by the returned `path`.
+
 `search` is lexical and index-backed. `should_read` is the index's judgement on which results are worth opening in full; the rest are answerable from the summary.
 
 **Lexical means terms must overlap.** Searching `"database choice"` will not find a page that only ever says "Postgres" and "MySQL" — there is no embedding to bridge the paraphrase. Give pages `tags=` and a `summary=` that use the words you will later search for. This is the main thing a semantic index would fix; see the honesty section below.
@@ -127,7 +129,7 @@ Honest positioning, because the alternatives are good and solve a different prob
 
 **Use this when** you want to read, grep, edit and `git log` what your agent remembers; when you do not want another database or another API key; and when the thing accumulating is knowledge worth keeping rather than a cache of conversation.
 
-The honest weakness is retrieval: lexical matching misses paraphrase. The benchmark numbers are in [CLI Reference → Retrieval evals](cli.md#retrieval-evals), including `should_read_precision`, which is the metric a semantic index would improve.
+The honest weakness is retrieval: lexical matching misses paraphrase. The benchmark numbers are in [CLI Reference: Retrieval evals](cli.md#retrieval-evals), including `should_read_precision`, which is the metric a semantic index would improve.
 
 ## The other three faces
 

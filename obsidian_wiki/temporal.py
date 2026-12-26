@@ -22,6 +22,7 @@ from obsidian_wiki import clock
 
 TEMPORAL_FIELDS = ("valid_from", "valid_until")
 SUPERSEDED_FIELD = "superseded_by"
+YAML_NULLS = frozenset({"null", "~"})
 
 __all__ = [
     "SUPERSEDED_FIELD",
@@ -89,9 +90,13 @@ def superseded_target(raw: str) -> str:
     """Bare page name from a `superseded_by` value, `[[wikilink]]` or plain.
 
     Returns the last path segment with any `.md`, alias, and heading anchor
-    stripped. Callers apply their own slugging.
+    stripped. Callers apply their own slugging. YAML's null is no value: the
+    `_raw/` template writes `superseded_by: null`, and promoted pages keep it.
     """
-    target = (raw or "").strip().strip("\"'")
+    target = (raw or "").strip()
+    if target.lower() in YAML_NULLS:
+        return ""
+    target = target.strip("\"'")
     target = target.removeprefix("[[").removesuffix("]]")
     target = target.split("|", 1)[0].split("#", 1)[0].strip()
     return target.removesuffix(".md").split("/")[-1].strip()

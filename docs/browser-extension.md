@@ -28,9 +28,8 @@ messaging host, because no reasoning model can run inside a browser extension.
 
    <img src="images/chrome-step-signin.png" width="720" alt="Popup with a code pasted next to Sign in">
 
-3. **No account?** Press **Choose vault/_raw** and pick that folder in your
-   vault. Signed in, captures always go to the hosted wiki and the local
-   folder is not used.
+3. **No account?** Keep **Save to** on **Local _raw folder**, press
+   **Choose vault/_raw** and pick that folder in your vault.
 
    <img src="images/chrome-step-folder.png" width="720" alt="Popup with Local _raw folder and Choose vault/_raw highlighted">
 
@@ -58,13 +57,13 @@ messaging host, because no reasoning model can run inside a browser extension.
 From the [Chrome Web Store](https://chromewebstore.google.com/detail/brain-vault-capture/jnplgcicfnefapimkaobgfcebmebmegh), or unpacked from this repository:
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. **Load unpacked** → select `extensions/brain`.
+2. **Load unpacked**, then select `extensions/brain`.
 
 Installed from PyPI rather than a checkout? The extension ships in the package.
 Ask for its path:
 
 ```bash
-obsidian-wiki info        # → extension: …/obsidian_wiki/_data/extension
+obsidian-wiki info        # prints: extension: …/obsidian_wiki/_data/extension
 ```
 
 and load that folder unpacked instead.
@@ -111,14 +110,14 @@ Captures are staged, not finished pages. Promote them with:
 Signing in lets captures go to a vault on
 [obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) instead of a
 local folder. In the popup press **Get code**, choose the vaults on the page that
-opens, then reopen the popup and paste the code (it lasts 3 minutes). While you
-are signed in every capture goes to the hosted wiki, never the local folder; with
-more than one vault, pick it under **Save to**. The context menu uses the same
-choice. Sign out to capture locally again.
+opens, then reopen the popup and paste the code (it lasts 3 minutes). Pick the
+destination under **Save to**; the context menu uses the same choice.
 
 The token is stored in this browser profile and can read and write the vaults you
-ticked, like the sync script's. **Sign out** forgets it; revoke the device on the
-wiki's Sync page to cut its access. Fill form still answers from local vaults.
+ticked, like the sync script's. **Sign out** forgets it; to cut its access, remove
+the device under **Connect an agent** on the wiki. Signed in, the vaults you
+ticked also appear in Fill's vault picker, marked *(hosted)*. See
+[Answering from a hosted vault](#answering-from-a-hosted-vault).
 
 ---
 
@@ -130,26 +129,60 @@ Open a form, switch to the **Fill form** tab, pick a vault and an engine, click
 ```
 content script          popup + native host        native host (python)
 ──────────────────      ───────────────────        ─────────────────────────────
-extract form schema  →  sendNativeMessage       →  1. obsidian-wiki context-pack --json
+extract form schema  -> sendNativeMessage       -> 1. obsidian-wiki context-pack --json
 (label, type,                                         + a whole-vault contact scan
  options, maxLength)                                  deterministic, no LLM
                                                    2. claude -p / codex exec
                                                       subscription-billed
-apply values         ←  {fills:[…]}             ←  3. validated {id, value,
+apply values         <- {fills:[…]}             <- 3. validated {id, value,
 + outline each field                                  confidence, source}
 ```
 
 The split is the point. **Retrieval never calls a model** — `context-pack` is
 plain ranking over the vault, the same machinery `wiki-context-pack` uses. The
 model is handed the pages and does one narrow job: map facts onto fields. That
-keeps each fill to a single CLI invocation and means the model never gets to
+keeps each fill to a single model call and means the model never gets to
 decide what "searching your vault" means.
+
+Retrieval runs one search per kind of question rather than one over the whole
+form: the form's title, each open-ended question, the short fact fields, and,
+when the form asks for a name, email or link, an identity search. Each search
+contributes its best pages in turn, and the top 14 are read in full. If your
+profile has a name (`obsidian-wiki memory profile set name "…"`), the entity
+page about you is always read too.
 
 When the form asks for an email, phone or profile link, the host also scans
 every page line by line for those values. An address usually sits one line
 deep in a page about something else, such as a mailbox ingest's `sources:` or a
 meeting note, where page ranking never reaches it. Each value goes to the model
 with the lines it appears on, and lines that name you rank first.
+
+Fact fields — names, contact details, links, dates, yes/no and eligibility
+questions — are filled only with a value a page states outright. Open-ended
+questions may get a first-person **draft** built from your pages, marked
+"draft, check it" and capped at 50% confidence; a draft is never used for a
+fact field or a choice from a list.
+
+### Answering from a hosted vault
+
+Pick a vault marked *(hosted)* to fill from a wiki that lives only on
+[obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev), with no local
+vault at all. You still need the [local helper](#install), which writes the
+answers with your Claude Code or Codex CLI; only retrieval changes. The helper
+names the same searches, the popup runs each one on the wiki
+(`GET /api/sync/recall?q=…` with the sign-in token), and the helper gets the
+pages back in place of reading a folder.
+
+Two things differ from a local vault:
+
+- The contact scan sees only the pages those searches returned, not every
+  page, so an email buried in an unrelated note can be missed.
+- There is no `entities/<you>.md` lookup. To tell Fill who you are, add a
+  `| name | Your Name |` row to `_meta/profile.md` in that vault, or set
+  `OBSIDIAN_OWNER_NAME` as below. That profile page is always read.
+
+A helper older than the extension refuses hosted vaults instead of quietly
+answering from the local one. Re-run `host/install.sh` if Fill says so.
 
 The model runs with no tools, no MCP servers and none of your Claude Code
 settings or hooks, from a temporary directory. It only reads the prompt.
@@ -271,8 +304,9 @@ instruction. The host then re-validates every returned fill against the form
 schema, so an injection that convinces the model to emit a value still cannot
 write to a field the page never offered.
 
-Apart from captures you send to the hosted wiki after signing in, nothing leaves
-your machine except the model call itself, which goes through the
+Apart from captures you send to the hosted wiki after signing in, and the
+search terms a hosted-vault fill sends there (built from the form's labels),
+nothing leaves your machine except the model call itself, which goes through the
 same CLI — and the same account — you already use in the terminal.
 
 ---

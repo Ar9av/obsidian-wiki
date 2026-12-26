@@ -10,22 +10,29 @@ Judgment stays with the skill — whether a page *should* land, how to summarise
 it, and how to merge a ``.patch.md`` whose surrounding text has moved on.
 Promotion never rewrites a page: it is a rename, so frontmatter, body and links
 arrive exactly as they were reviewed.
+
+``WIKI_STAGED_WRITES=risky`` narrows the queue: :func:`triage` sends a page live
+unless :func:`risks` finds something a person should look at.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from obsidian_wiki.vault import iter_md_under, okignore_patterns, okignored
+from obsidian_wiki.links import _FENCE_RE, strip_code
+from obsidian_wiki.temporal import superseded_target
+from obsidian_wiki.vault import iter_md_under, okignore_patterns, okignored, split_frontmatter
 
 STAGING_DIR = "_staging"
 RAW_DIR = "_raw"
 PATCH_SUFFIX = ".patch.md"
+REJECTED_PREFIX = "rejected-"
 
 
 class StagingError(Exception):
@@ -223,18 +230,124 @@ def promote(
     }
 
 
+#: A page resting on one forum post or unknown site scores 0.37 (llm-wiki's formula);
+#: one blog post scores 0.45. The default holds the first and lets the second through.
+REVIEW_MIN_CONFIDENCE = 0.4
+
+#: An update that keeps under 70% of a page's text has probably dropped knowledge.
+#: Pages under 500 characters are left out: there, one trimmed sentence crosses the line.
+MIN_KEPT = 0.7
+MIN_KEPT_CHARS = 500
+_SECTION_RE = re.compile(r"^##[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
+
+
+def _content_loss(old: str, new: str) -> list[str]:
+    """What an update drops from the live page: much of its text, or a whole `##` section."""
+    found = []
+    # Characters, not lines or words: a paragraph is often one line, and Chinese
+    # has no spaces. Whitespace is ignored, so re-wrapping is not loss; code counts.
+    before, after = (len("".join(text.split())) for text in (old, new))
+    if before >= MIN_KEPT_CHARS and after < before * MIN_KEPT:
+        found.append(f"content loss: {after} of {before} characters left")
+    # Only fences go: a `#` line in a shell block is no heading, but "## `recall`" is one.
+    was, now = (_SECTION_RE.findall(_FENCE_RE.sub("", text)) for text in (old, new))
+    kept = {name.casefold() for name in now}
+    gone = [name for name in dict.fromkeys(was) if name.casefold() not in kept]
+    if gone:
+        found.append(f"content loss: no longer has {', '.join(f'“{name}”' for name in gone)}")
+    return found
+
+
+def risks(vault: Path, rel: str, *, min_confidence: float = REVIEW_MIN_CONFIDENCE) -> list[str]:
+    """Why a staged page needs a person, or ``[]`` when it can go live on its own.
+
+    Read from the page itself, so the same page always gets the same answer.
+    An update is compared with its live page: a dispute someone already accepted
+    does not hold every later edit.
+    """
+    from obsidian_wiki.lint import REQUIRED_FRONTMATTER
+    from obsidian_wiki.memory import _contradicts_targets, parse_frontmatter
+
+    vault = Path(vault)
+    staged = _staged_file(vault, rel)
+    if staged.name.endswith(PATCH_SUFFIX):
+        return ["patch: has to be merged by hand"]
+    live = resolve_in_vault(vault, _live_relative(staged.relative_to(resolve_in_vault(vault, STAGING_DIR))))
+
+    def read(path: Path) -> tuple[dict, str]:
+        if not path.is_file():
+            return {}, ""
+        front, body = split_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+        return parse_frontmatter(front), body
+
+    (new, new_text), (old, old_text) = read(staged), read(live)
+    new_body, old_body = strip_code(new_text), strip_code(old_text)
+    found = []
+    if missing := [field for field in REQUIRED_FRONTMATTER if field not in new]:
+        found.append(f"incomplete: no {', '.join(missing)}")
+    try:
+        confidence = float(str(new.get("base_confidence", "")))
+        if not confidence >= min_confidence:  # also true for nan
+            found.append(f"low confidence: {confidence:g} is under {min_confidence:g}")
+    except ValueError:
+        found.append("low confidence: no base_confidence")
+    if added := sorted(set(_contradicts_targets(new)) - set(_contradicts_targets(old))):
+        found.append(f"contradiction: disagrees with {', '.join(added)}")
+    if new_body.count("^[ambiguous]") > old_body.count("^[ambiguous]"):
+        found.append("contradiction: adds a claim marked ^[ambiguous]")
+    successor, known = (superseded_target(str(front.get("superseded_by") or "")) for front in (new, old))
+    if successor and not known:
+        found.append(f"contradiction: replaced by {successor}")
+    found += _content_loss(old_text, new_text)
+    if live.is_file() and live.stat().st_mtime > staged.stat().st_mtime:
+        found.append("conflict: the live page changed after this was written")
+    return found
+
+
+def triage(vault: Path, rels: list[str], *, min_confidence: float = REVIEW_MIN_CONFIDENCE) -> dict[str, Any]:
+    """Promote the named staged pages that carry no risk and leave the rest, with reasons.
+
+    Only the pages named: `_staging/` also holds drafts that are always reviewed
+    (playbook revisions) and pages a person has not got to yet.
+    """
+    vault = Path(vault).resolve()
+    result: dict[str, Any] = {"promoted": [], "held": []}
+    for staged in [_staged_file(vault, rel) for rel in rels]:  # a bad path stops before anything moves
+        path = staged.relative_to(vault).as_posix()
+        seen = revision(staged)
+        live = resolve_in_vault(vault, _live_relative(staged.relative_to(vault / STAGING_DIR)))
+        live_seen = revision(live)
+        why = risks(vault, path, min_confidence=min_confidence)
+        if not why:
+            try:
+                result["promoted"].append(promote(
+                    vault, path, expected_staged_revision=seen,
+                    expected_live_revision=live_seen, pin_live_absent=live_seen is None))
+                continue
+            except StagingConflict as exc:
+                why = [f"conflict: {exc}"]
+        result["held"].append({"staged_path": path, "why": why})
+    return result
+
+
+def is_rejected(name: str) -> bool:
+    """Is this `_raw/` file one `discard` put there, rather than a draft to ingest?"""
+    return name.startswith(REJECTED_PREFIX) and name.endswith(".md")
+
+
 def discard(vault: Path, rel: str) -> dict[str, Any]:
     """Move one staged file back to ``_raw/`` for manual editing.
 
     Named ``rejected-<category>-<page>.md`` so the origin stays readable once the
-    directory structure is flattened away.
+    directory structure is flattened away, and so ingest can tell it from a new
+    draft and not bring back a page a person just turned down (`is_rejected`).
     """
     vault = Path(vault)
     staged = _staged_file(vault, rel)
     staged_rel = staged.relative_to(vault / STAGING_DIR)
 
     stem = "-".join(staged_rel.with_suffix("").parts)
-    prefix = "rejected-patch-" if staged.name.endswith(PATCH_SUFFIX) else "rejected-"
+    prefix = f"{REJECTED_PREFIX}patch-" if staged.name.endswith(PATCH_SUFFIX) else REJECTED_PREFIX
     if stem.endswith(".patch"):
         stem = stem[: -len(".patch")]
     raw = resolve_in_vault(vault, f"{RAW_DIR}/{prefix}{stem}.md")

@@ -74,6 +74,7 @@ If `.env` doesn't exist, create it from `.env.example`. Ask the user for:
 6. **Enable staged writes?** → `WIKI_STAGED_WRITES`
    - Default: unset / `false` (pages written directly to their final location)
    - Set to `true` for team wikis, high-stakes domains, or any vault where the human wants final say on every LLM-written page
+   - Set to `risky` to review only pages with low confidence, a contradiction or lost content; the rest go live
    - When enabled: all new/updated pages land in `_staging/` first; run `/wiki-stage-commit` to review and promote them
    - `wiki-status` shows a "Staged writes pending" count when files are waiting
 
@@ -358,6 +359,16 @@ steps below only when the CLI is older than the `hooks` command:
 **To uninstall later:** remove the hook entry from `~/.claude/settings.json` or set
 `WIKI_STOP_CAPTURE=false` in your shell to skip capture for a single session
 (`HIVEMIND_CAPTURE=false` is still honoured).
+
+## Optional: Keep the Wiki Up to Date Automatically
+
+If the user ran `obsidian-wiki setup`, this is already done. Otherwise ask: **"Should your agents
+save finished work and decisions to the wiki without being asked?"**
+
+If yes, run `obsidian-wiki rules install`. It adds a marked block to the global instruction file of
+each agent on the machine and prints which files it changed; tell the user. `obsidian-wiki rules
+remove` takes it out. If the CLI is not installed, say so and offer to install it. Do not write the
+rules into the user's files by hand.
 
 ## Optional: Configure GitHub Sync
 

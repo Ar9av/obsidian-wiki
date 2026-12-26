@@ -67,7 +67,7 @@ def test_superseded_target_unwraps_wikilinks_aliases_and_paths() -> None:
     assert superseded_target("[[gateway-envoy]]") == "gateway-envoy"
     assert superseded_target('"[[references/gateway-envoy.md|Envoy]]"') == "gateway-envoy"
     assert superseded_target("[[gateway-envoy#Routes]]") == "gateway-envoy"
-    assert superseded_target("") == ""
+    assert superseded_target("") == superseded_target("null") == superseded_target("~") == ""
 
 
 # --- currency --------------------------------------------------------------
@@ -215,6 +215,15 @@ def test_lint_warns_on_a_dangling_unbracketed_superseded_by(tmp_path: Path) -> N
         {"page": "references/old.md", "target": "does-not-exist", "issue": "missing_target"}
     ]
     assert report["status"] == "warn"
+
+
+def test_lint_reads_a_null_superseded_by_as_unset(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    _page(vault, "references/a.md", extra="superseded_by: null")
+
+    findings = lint_vault(vault, require_trust_ledger=False)["findings"]
+
+    assert findings["temporal_errors"] == [] and findings["superseded_dangling"] == []
 
 
 def test_lint_passes_a_valid_supersession_chain(tmp_path: Path) -> None:

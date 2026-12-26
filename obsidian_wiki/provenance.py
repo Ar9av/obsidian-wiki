@@ -193,3 +193,57 @@ def archive_wikilink_relpath(_vault: Path, inner: str) -> str | None:
     if len(parts) < 3 or parts[0] != "_raw" or parts[1] != "_archived":
         return None
     return value if value.lower().endswith(".md") else f"{value}.md"
+
+
+# `^[_raw/_archived/report.md:42-58]`: the claim before it rests on those lines of that file.
+# A name with an extension, then a line number, so `^[inferred]` and free-text footnotes don't match.
+_CITATION_RE = re.compile(r"\^\[([^\[\]\n]+?\.[A-Za-z][A-Za-z0-9]*):(L?\d[^\]\n]*)\]")
+_LINES_RE = re.compile(r"(\d+)(?:-(\d+))?")
+# Files that have no line numbers to cite. Cite the text copy that was ingested instead.
+_NO_LINES = frozenset({".pdf", ".docx", ".pptx", ".xlsx", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".m4a", ".mp4"})
+
+
+def archived_names(vault: Path) -> dict[str, list[str]]:
+    """File name -> vault-relative paths under ``_raw/_archived/``, for citations by bare name."""
+    names: dict[str, list[str]] = defaultdict(list)
+    for path in sorted(_archived_dir(vault).rglob("*")):
+        if path.is_file():
+            names[path.name].append(path.relative_to(vault).as_posix())
+    return names
+
+
+def citation_issues(vault: Path, body: str, archived: dict[str, list[str]]) -> list[dict[str, str]]:
+    """Line citations in *body* (code already stripped) that don't lead to real lines.
+
+    Only files inside the vault are checked: a `~/…`, absolute or `scheme:` source may
+    exist on another machine, so its absence proves nothing.
+    """
+    root = vault.resolve()
+    issues = []
+    for name, spec in _CITATION_RE.findall(body):
+        name = name.strip()
+        if not _is_file_key(name) or name.startswith(("~", "/", "$")) or "\\" in name:
+            continue
+        path = vault / name
+        if not path.is_file():
+            matches = archived.get(name, []) if "/" not in name else []
+            if len(matches) > 1:
+                issues.append({"citation": f"{name}:{spec}", "issue": "ambiguous_file"})
+                continue
+            path = vault / (matches[0] if matches else _stale_raw_archive(vault, Path(name)) or name)
+        lines = _LINES_RE.fullmatch(spec.strip())
+        first = int(lines.group(1)) if lines else 0
+        last = int(lines.group(2) or first) if lines else 0
+        if not path.is_file() or root not in path.resolve().parents:
+            issue = "missing_file"
+        elif path.suffix.lower() in _NO_LINES:
+            issue = "file_has_no_lines"
+        elif not 1 <= first <= last:
+            issue = "bad_line_range"
+        else:
+            cited = path.read_bytes().splitlines()[first - 1:last]
+            issue = ("past_end_of_file" if len(cited) < last - first + 1
+                     else "" if any(line.strip() for line in cited) else "blank_lines")
+        if issue:
+            issues.append({"citation": f"{name}:{spec}", "issue": issue})
+    return issues

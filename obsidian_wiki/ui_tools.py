@@ -72,6 +72,21 @@ def known_vaults(startup: Path) -> list[dict[str, Any]]:
     return out
 
 
+def other_default_vault(current: Path) -> str:
+    """The machine's default vault when it is not ``current``, else empty.
+
+    `obsidian-wiki setup` makes agents save to the default vault, so the Connect
+    page must not offer it for another one.
+    """
+    from obsidian_wiki.cli import _read_config_file
+
+    raw = _read_config_file(config_dir() / "config").get("OBSIDIAN_VAULT_PATH", "")
+    if not raw or raw == "/path/to/your/vault":
+        return ""
+    path = Path(raw).expanduser().resolve()
+    return "" if path == current.expanduser().resolve() else str(path)
+
+
 def pick_vault(startup: Path, path: str) -> Path:
     """Only vaults the user has configured can be opened, never an arbitrary path."""
     for vault in known_vaults(startup):
@@ -347,7 +362,8 @@ def _ask_cli(system: str, prompt: str, web: bool, model: str) -> tuple[str, floa
     cmd += ["--append-system-prompt", system]
     with tempfile.TemporaryDirectory(prefix="obsidian-wiki-ask-") as cwd:
         try:
-            done = subprocess.run(cmd, input=prompt, capture_output=True, text=True, cwd=cwd, timeout=600)
+            done = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", cwd=cwd, timeout=600)
         except subprocess.TimeoutExpired as exc:
             raise UiError(504, "claude took longer than 10 minutes") from exc
     try:
@@ -491,7 +507,7 @@ def _litellm_cost(litellm: Any, response: Any) -> float | None:
 # --- agent jobs ---------------------------------------------------------------------
 
 AGENT_TASKS: dict[str, tuple[str, str]] = {
-    "ingest": ("Ingest _raw/", "/wiki-ingest Raw mode: process every file at the top level of _raw/."),
+    "ingest": ("Ingest _raw/", "/wiki-ingest Raw mode: process every file at the top level of _raw/ except rejected-*.md, which a reviewer turned down."),
     "lint": ("Lint and fix", "/wiki-lint Fix what is safe to fix automatically; report the rest."),
     "cross-link": ("Cross-link pages", "/cross-linker Add missing links between related pages."),
     "synthesize": ("Find connections", "/wiki-synthesize"),
@@ -572,7 +588,8 @@ def start_job(vault: Path, task: str, files: list[str] | None = None) -> dict[st
 def _run_job(job: dict[str, Any], cmd: list[str], vault: Path) -> None:
     env = dict(os.environ, OBSIDIAN_VAULT_PATH=str(vault))
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True, cwd=vault, env=env, timeout=3600)
+        done = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", cwd=vault, env=env, timeout=3600)
         try:
             out = json.loads(done.stdout)
             result = {"output": str(out.get("result", "")), "cost_usd": out.get("total_cost_usd"),

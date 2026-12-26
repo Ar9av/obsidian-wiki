@@ -12,7 +12,7 @@ import ForceGraph2D from 'react-force-graph-2d'
 import { Check, Copy, ExternalLink } from 'lucide-react'
 import { api, go, useVault } from './main.jsx'
 import { NextActions } from './tools.jsx'
-import { AGENT_INSTRUCTIONS, assetUrl, connectSnippets, isRemote, parseEmbed, parseLog, resolveAsset, splitFrontmatter, withLinks } from './lib.js'
+import { assetUrl, connectSnippets, isRemote, parseEmbed, parseLog, resolveAsset, savingSetup, splitFrontmatter, withLinks } from './lib.js'
 
 // --- building blocks -------------------------------------------------------
 export const pageHref = (path) => `#/page/${encodeURIComponent(path)}`
@@ -626,9 +626,28 @@ export function CodeBlock({ code, label, lang, wrap }) {
   )
 }
 
+// Per agent, in its own tab: the installer or the rule, never both, or work is saved twice.
+function SavingStep({ agent, info, transport }) {
+  if (transport === 'http' && info.access === 'read') {
+    return <Text fontSize="sm">You opened this page with the read-only key, which cannot save. Open it with <Code fontSize="xs">WIKI_API_KEY</Code> to get the saving rule.</Text>
+  }
+  const save = savingSetup(agent.id, { python: info.python, vault: info.vault, otherDefault: info.other_default }, transport)
+  return (
+    <>
+      <Text fontSize="sm" mb="2">{save.kind === 'command'
+        ? <>Run this once in a terminal. It installs the wiki skills and adds a rule to the global instructions of every supported agent on this computer: look things up in the wiki, and save finished work without being asked.{agent.id === 'claude-code' && ' For Claude Code it also adds session hooks that load your recap and remind it to save.'}</>
+        : <>Paste this rule into <Text as="span" fontWeight="medium">{save.where}</Text>. The agent then saves finished work without being asked.</>}</Text>
+      <CodeBlock code={save.code} label={`${agent.label} saving ${save.kind}`} lang={save.lang} wrap />
+      <Text fontSize="xs" color="muted" mt="2">{save.kind === 'command'
+        ? <>It uses this vault as your default. In a project whose <Code fontSize="xs">.env</Code> sets <Code fontSize="xs">OBSIDIAN_VAULT_PATH</Code>, work is saved to that vault instead. Undo the rule with <Code fontSize="xs">obsidian-wiki rules remove</Code>.</>
+        : <>If the agent asks before using <Code fontSize="xs">memory_write</Code> or <Code fontSize="xs">memory_sync</Code>, choose to always allow them, or it cannot save on its own.</>}</Text>
+      {save.setupWins && <Text fontSize="xs" color="muted" mt="2">If that file already has the rules from <Code fontSize="xs">obsidian-wiki setup</Code>, they win and work goes to that computer's default vault, or the one a project's <Code fontSize="xs">.env</Code> names. To save here instead, first run <Code fontSize="xs">obsidian-wiki rules remove</Code> there; it removes them from every agent on that computer.</Text>}
+    </>
+  )
+}
+
 const MORE = [
   ['Install the wiki skills into every agent', 'Adds /wiki-query, /wiki-capture, /wiki-ingest and the rest to Claude Code, Codex, Cursor, Gemini, Windsurf and 10+ more, plus the bootstrap files that point them at this vault.', 'obsidian-wiki setup'],
-  ['Automatic recall in Claude Code', 'Injects your recap at session start and asks for a capture at session end, with no tool calls needed.', 'obsidian-wiki hooks install'],
   ['Agents without MCP', 'Paste the recap into any chat, or let a shell-capable agent call the CLI.', 'obsidian-wiki memory recap --max-words 350\nobsidian-wiki query "what did I decide about X"'],
   ['From your own code', 'In-process, no server or key.', 'from obsidian_wiki import Memory\nmemory = Memory("~/brain")\nmemory.recap()\nmemory.search("postgres")'],
 ]
@@ -669,14 +688,13 @@ export function ConnectView() {
                   <CodeBlock code={s.code} label={`${s.label} config`} lang={s.lang} />
                   {s.note && <Text fontSize="xs" color="muted" mt="2">{s.note}</Text>}
                   {s.lang === 'json' && <Text fontSize="xs" color="muted" mt="2">If the file already exists, merge this server into its existing block rather than replacing the file.</Text>}
+                  <Box mt="6">
+                    <Heading as="h3" size="sm" mb="3">{step(2, 'Make it save on its own')}</Heading>
+                    <SavingStep agent={s} info={info.data} transport={transport} />
+                  </Box>
                 </TabPanel>
               ))}</TabPanels>
             </Tabs>
-          </Section>
-
-          <Section title={step(2, 'Tell it to use the memory')}>
-            <Text fontSize="sm" color="muted" mb="3">Having the tools isn't the same as using them. Paste this into the agent's instructions (<Code fontSize="xs">AGENTS.md</Code>, <Code fontSize="xs">CLAUDE.md</Code>, <Code fontSize="xs">GEMINI.md</Code>, Cursor rules, or a system prompt).</Text>
-            <CodeBlock code={AGENT_INSTRUCTIONS} label="agent instructions" lang="markdown" wrap />
           </Section>
 
           <Section title={step(3, 'Check it works')}>

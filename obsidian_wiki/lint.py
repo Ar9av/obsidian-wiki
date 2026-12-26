@@ -14,6 +14,8 @@ from obsidian_wiki.graph_analysis import iter_pages as iter_graph_pages
 from obsidian_wiki.links import PageIndex, strip_code
 from obsidian_wiki.provenance import (
     archive_wikilink_relpath,
+    archived_names,
+    citation_issues,
     clip_url_index,
     expected_snapshots_for_page,
     invert_pages,
@@ -23,6 +25,7 @@ from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
 from obsidian_wiki.vault import iter_instruction_files, iter_md, okignore_patterns, okignored, split_frontmatter
 from obsidian_wiki.temporal import (
     SUPERSEDED_FIELD,
+    YAML_NULLS,
     superseded_target,
     validity_window,
 )
@@ -318,7 +321,7 @@ def _undated_claims(body: str, first_line: int) -> list[dict[str, Any]]:
     return claims
 
 
-def _parse_page(path: Path, vault: Path) -> dict[str, Any]:
+def _parse_page(path: Path, vault: Path, archived: dict[str, list[str]] | None = None) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8", errors="replace")
     frontmatter, body = split_frontmatter(text)
     relative_parts = path.relative_to(vault).parts
@@ -384,6 +387,7 @@ def _parse_page(path: Path, vault: Path) -> dict[str, Any]:
         "values": values,
         "archive_broken": broken_archive_links,
         "undated_claims": undated,
+        "citation_issues": citation_issues(vault, stripped_body, archived or {}),
     }
 
 
@@ -415,9 +419,13 @@ def lint_vault(
         if required_trust_fields is not None
         else TRUST_REQUIRED_FRONTMATTER
     )
-    pages = [_parse_page(path, vault) for path in iter_md(vault, SKIP_DIRS)]
+    archived = archived_names(vault)
+    pages = [_parse_page(path, vault, archived) for path in iter_md(vault, SKIP_DIRS)]
+    # A large folder index is split into `<folder>/_index/` files, which no page
+    # scan visits: they are link targets, and their links count as incoming.
+    splits = [_parse_page(path, vault) for path in sorted(vault.glob("*/_index/*.md"))]
     page_index = PageIndex(
-        [page["path"] for page in pages]
+        [page["path"] for page in pages + splits]
         + [path.relative_to(vault).as_posix() for path in iter_instruction_files(vault, SKIP_DIRS)]
     )
     for page in pages:
@@ -435,6 +443,11 @@ def lint_vault(
             elif target != page["id"]:
                 incoming[target] += 1
         broken_links.extend(page.get("archive_broken", []))
+    for split in splits:
+        for raw in split["links"]:
+            target = page_index.resolve(raw, split["path"])
+            if target:
+                incoming[target] += 1
 
     # A link to an existing page whose `#Heading` / `#^block` is gone opens the page
     # at the top, silently. Only checked once the page itself resolves.
@@ -492,7 +505,10 @@ def lint_vault(
         graph_rel = graph_page.relative_to(vault).as_posix()
         if graph_rel in stub_paths:
             continue
-        stem_index[graph_page_slug(graph_page, vault)].append(graph_rel)
+        slug = graph_page_slug(graph_page, vault)
+        if slug in RESERVED_PAGE_STEMS:
+            continue  # folder hubs (`journal/index.md`) are linked by path, never by bare stem
+        stem_index[slug].append(graph_rel)
     duplicate_stems = [
         {"stem": stem, "pages": sorted(paths)}
         for stem, paths in sorted(stem_index.items())
@@ -541,6 +557,10 @@ def lint_vault(
         for page in pages
         if page["slug"] not in RESERVED_PAGE_STEMS
         for claim in page["undated_claims"]
+    ]
+
+    broken_citations = [
+        {"page": page["path"], **issue} for page in pages for issue in page["citation_issues"]
     ]
 
     orphan_pages = []
@@ -690,7 +710,7 @@ def lint_vault(
         except ValueError as exc:
             temporal_errors.append({"page": page["path"], "issue": str(exc)})
         raw_successor = page["values"].get(SUPERSEDED_FIELD, "")
-        if not raw_successor:
+        if not raw_successor or str(raw_successor).strip().lower() in YAML_NULLS:
             continue
         successor = _slug(superseded_target(raw_successor))
         resolved_successor = page_index.resolve(successor, page["path"]) if successor else None
@@ -766,6 +786,7 @@ def lint_vault(
         "orphan_pages": sorted(orphan_pages),
         "oversized_pages": oversized_pages,
         "undated_claims": undated_claims,
+        "broken_citations": broken_citations,
         "typed_relationship_issues": typed_relationship_issues,
         # Sorted by page: these findings get diffed between CI runs.
         "temporal_errors": sorted(temporal_errors, key=lambda item: item["page"]),
@@ -828,6 +849,7 @@ def lint_vault(
                 "oversized_pages",
                 "broken_heading_anchors",
                 "undated_claims",
+                "broken_citations",
                 "typed_relationship_issues",
                 "superseded_dangling",
                 "redirect_issues",

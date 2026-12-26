@@ -121,6 +121,8 @@ class BuiltinProvider:
                 cwd=str(self.project),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=_SUBPROCESS_TIMEOUT,
             )
         except (OSError, subprocess.SubprocessError):

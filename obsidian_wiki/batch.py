@@ -152,8 +152,9 @@ def _discover(
     *,
     vault: Path | None,
     include_code: bool,
-) -> tuple[list[dict], int]:
-    """`discover_sources`, plus how many candidates `.okignore` excluded."""
+) -> tuple[list[dict], int, int]:
+    """`discover_sources`, plus how many candidates `.okignore` excluded and
+    how many were not regular files."""
     tracked = _git_tracked_files(source_dir)
     if tracked is not None:
         candidates = sorted(tracked)
@@ -183,14 +184,23 @@ def _discover(
         okignored_count = before - len(candidates)
 
     files = []
+    skipped_unreadable = 0
     for p in candidates:
         kind = _classify(p)
         if kind == "skip":
             continue
         if kind == "code" and not include_code:
             continue
+        # A dead symlink, a FIFO, a socket or a directory is not a source, and
+        # reading one either fails or never returns: a named pipe blocks on
+        # open until something writes to it, and `compute_hash` would hang the
+        # whole plan. `is_file()` is true for a regular file only, and it does
+        # not open anything.
+        if not p.is_file():
+            skipped_unreadable += 1
+            continue
         files.append({"path": str(p), "kind": kind, "size_bytes": _file_size(p)})
-    return files, okignored_count
+    return files, okignored_count, skipped_unreadable
 
 
 def discover_sources(
@@ -282,7 +292,9 @@ def plan_batches(
     include_code: bool = False,
 ) -> dict[str, Any]:
     """Discover sources, filter unchanged, and split into batches."""
-    all_files, skipped_okignored = _discover(source_dir, vault=vault, include_code=include_code)
+    all_files, skipped_okignored, skipped_unreadable = _discover(
+        source_dir, vault=vault, include_code=include_code
+    )
 
     skipped_binary = 0  # files already excluded by _classify
     skipped_unchanged = 0
@@ -329,6 +341,7 @@ def plan_batches(
             "skipped_unchanged": skipped_unchanged,
             "skipped_binary": skipped_binary,
             "skipped_okignored": skipped_okignored,
+            "skipped_unreadable": skipped_unreadable,
         },
         "merge_hint": merge_hint,
     }

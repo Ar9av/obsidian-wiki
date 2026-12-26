@@ -92,3 +92,34 @@ def test_upgrade_refreshes_only_agents_setup_installed(tmp_path: Path, monkeypat
     assert out.out == ""  # stdout stays clean for --json callers
     assert "refreshed skills in 1 agent dir(s)" in out.err
 
+
+@pytest.mark.parametrize("owner, taken_over", [("another live install", False), ("deleted install", True)])
+def test_a_second_copy_does_not_take_over_the_skills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, owner: str, taken_over: bool
+) -> None:
+    """A PR checkout running a read-only command once repointed every skill link at itself."""
+    installed, checkout = tmp_path / "installed", tmp_path / "checkout"
+    for root in (installed, checkout):
+        _skill(root / "skills", "wiki-query")
+    claude = tmp_path / "home" / ".claude" / "skills"
+    claude.mkdir(parents=True)
+    recorded = installed if owner == "another live install" else tmp_path / "gone"
+    (claude / "wiki-query").symlink_to(installed / "skills" / "wiki-query", target_is_directory=True)
+    config = tmp_path / "config"
+    before = f'OBSIDIAN_VAULT_PATH="/v"\nOBSIDIAN_WIKI_REPO="{recorded}"\nOBSIDIAN_WIKI_VERSION="1.0"\n'
+    config.write_text(before, encoding="utf-8")
+    monkeypatch.setattr(cli, "skills_dir", lambda: checkout / "skills")
+    monkeypatch.setattr(cli, "HOME", tmp_path / "home")
+    monkeypatch.setattr(cli, "GLOBAL_CONFIG", config)
+    monkeypatch.setattr(cli, "GLOBAL_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(cli, "__version__", "2.0")
+    monkeypatch.setattr(cli, "_SYMLINK_FALLBACK", False)
+
+    cli._check_stale()
+
+    serving = checkout if taken_over else installed
+    assert (claude / "wiki-query").resolve() == (serving / "skills" / "wiki-query").resolve()
+    assert (config.read_text(encoding="utf-8") == before) is not taken_over
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert (str(installed) in out.err) is not taken_over

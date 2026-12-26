@@ -184,19 +184,6 @@ async function hubSignIn(code) {
 }
 
 /**
- * Where a capture goes: signed in means the hosted wiki, never the local folder.
- * The stored pick wins while it is still shared; otherwise the first vault.
- * Returns "" (local _raw folder) only when signed out.
- */
-async function captureDest() {
-  const { hub, dest } = await chrome.storage.local.get(["hub", "dest"]);
-  if (!hub) return "";
-  if (hub.vaults.some((vault) => vault.id === dest)) return dest;
-  if (!hub.vaults.length) throw new Error("No hosted vault is shared with this browser. Share one on the wiki's Sync page.");
-  return hub.vaults[0].id;
-}
-
-/**
  * Create one new note under _raw/. The timestamp keeps same-day recaptures apart.
  * The URL names the vault, because the web app otherwise opens whichever vault was used last.
  */

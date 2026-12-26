@@ -50,11 +50,11 @@ The deterministic `lint`, `trust-record`, and `trust-check` commands use the sam
 | Variable | What it does | Default |
 |---|---|---|
 | `OBSIDIAN_VAULT_PATH` | **Required.** Absolute path to your vault | — |
-| `OBSIDIAN_WIKI_REPO` | Where this repo is cloned (set by setup; used for skill/asset lookups) | *auto* |
+| `OBSIDIAN_WIKI_REPO` | Where this repo is cloned (set by setup; used for skill/asset lookups). If your version manager keeps a stable alias to the install, such as mise's `latest`, set this to the path through the alias and run `obsidian-wiki setup`: skill links then use it, and upgrades keep it while it still leads to the running install | *auto* |
 | `OBSIDIAN_SOURCES_DIR` | Comma-separated source directories to ingest documents from | *(empty)* |
 | `OBSIDIAN_CATEGORIES` | Wiki page categories (directories created in the vault) | `concepts,entities,skills,references,synthesis,journal` |
 | `OBSIDIAN_MAX_PAGES_PER_INGEST` | Max pages created or updated per ingest | `15` |
-| `OBSIDIAN_LINK_FORMAT` | `wikilink` → `[[concepts/foo]]`, or `markdown` → `` [text](path.md) ``. Affects future writes only — existing content is never migrated | `wikilink` |
+| `OBSIDIAN_LINK_FORMAT` | `wikilink` gives `[[concepts/foo]]`, `markdown` gives `` [text](path.md) ``. Affects future writes only — existing content is never migrated | `wikilink` |
 | `OBSIDIAN_RAW_DIR` | Staging directory inside the vault for unprocessed drafts | `_raw` |
 | `LINT_SCHEDULE` | Health-check frequency: `daily` \| `weekly` \| `manual` | `weekly` |
 | `OBSIDIAN_HOT_MAX_WORDS` | Enforced word cap for the generated `hot.md` (content only) | `500` |
@@ -68,7 +68,7 @@ Two keys sit in the frontmatter of the root `index.md` rather than in a config f
 | Key | What it does | Default |
 |---|---|---|
 | `timezone` | IANA zone for every stamp the memory writer produces (`2026-10-10T14:40:37-04:00`); `obsidian-wiki memory now` prints it for skills. `setup --timezone <zone>` writes it, and a new vault on a terminal is asked once | UTC, `Z` spelling |
-| `index_folder_hubs` | `true` lists a folder that has its own `index.md` once, as a hub, instead of inlining its pages | `false` |
+| `index_folder_hubs` | `true` writes each top-level folder's own `index.md` and lists it once in the root, as a hub, instead of inlining its pages; a folder index past 500 KB splits into `<folder>/_index/` files ([details](memory.md#what-is-generated-and-what-is-yours)) | `false` |
 
 ## Session hooks
 
@@ -84,6 +84,7 @@ Two Claude Code hooks bracket a session. Register them with `obsidian-wiki hooks
 | `WIKI_RECAP_TIMEOUT` | Seconds before the recap is abandoned | `10` |
 | `WIKI_RECAP_PROJECT` | Override the project the recap is scoped to (default: git repo name) | *(auto)* |
 | `WIKI_RECAP_DEBUG` | `1` makes the recap hook explain each silent exit on stderr | *(off)* |
+| `OBSIDIAN_AGENT_RULES` | `off` stops `setup` adding the [agent rules](cli.md#agent-rules) to your agents' global instructions | *(on)* |
 | `WIKI_STOP_CAPTURE` | `false` skips the end-of-session capture nudge | *(on)* |
 | `WIKI_PROMPT_RECALL` | `false` silences the opt-in per-prompt recall hook | *(on once registered)* |
 | `WIKI_RECALL_TIMEOUT` | Seconds before a per-prompt recall is abandoned | `5` |
@@ -113,7 +114,8 @@ See [Memory Surface](memory.md#session-lifecycle) for what the recap contains an
 
 | Variable | What it does | Default |
 |---|---|---|
-| `WIKI_STAGED_WRITES` | When `true`, LLM-written pages land in `_staging/` for human review instead of the live vault. Promote them with `/wiki-stage-commit` | *(unset — direct writes)* |
+| `WIKI_STAGED_WRITES` | When `true`, LLM-written pages land in `_staging/` for human review instead of the live vault. Promote them with `/wiki-stage-commit`. When `risky`, only pages that need a person wait there (low confidence, a contradiction, lost content, missing frontmatter) and the rest go live | *(unset — direct writes)* |
+| `WIKI_REVIEW_MIN_CONFIDENCE` | With `WIKI_STAGED_WRITES=risky`, hold pages whose `base_confidence` is below this number (0 to 1). One forum post or unknown site scores 0.37 and one blog post 0.45, so `0.5` also holds pages built from a single blog post | `0.4` |
 | `OBSIDIAN_TRUST_STRICT` | When `1`, `obsidian-wiki lint` treats missing trust fields, ledger errors, stale reviews, and score mismatches as failures rather than warnings. Same as `lint --strict-trust` | *(unset)* |
 | `OBSIDIAN_ALLOWED_LIFECYCLES` | Comma-separated lifecycle extensions for this resolved vault | *(framework defaults only)* |
 | `OBSIDIAN_ALLOWED_RELATIONSHIP_TYPES` | Comma-separated relationship-type extensions for this resolved vault | *(framework defaults only)* |
@@ -277,6 +279,8 @@ To run it on a schedule, add a cron line (set `RAW_EXPIRE_DELETE=1` to delete ra
 
 ### Promotion stays manual
 
+Pages you reject in review come back as `_raw/rejected-*.md`. Ingest skips them unless you name the file; rename it to put it back in the queue.
+
 Nothing promotes `_raw/` notes on its own. They reach the wiki only when you ask (`/wiki-ingest promote my raw pages`, or name a task folder). Expiry is the other way out: a note that was never promoted by its date is archived or deleted, not ingested.
 
 ### Browser capture extension
@@ -348,25 +352,23 @@ git remote add origin https://github.com/you/my-wiki.git
 
 ### Syncing with the hosted workspace (optional)
 
-The hosted workspace at [obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) can be the hub instead of a Git remote: your computers, agents over MCP and the browser all edit one vault. Its sync script (`obsidian-wiki-sync.py`, downloaded from **Sync & API keys** in the workspace) syncs a local vault, an `@name` vault or a Git URL with it.
-
-The workspace has one kind of credential, an **API key** (`ows_…`), created under **Sync & API keys**. The same key works for the sync script, for agents over MCP or plain HTTP, and for GitHub Actions. Each key has its own access (read only, or read and write) and can be limited to some notes and folders; revoke it on its own. A computer gets its key one of two ways:
+The hosted workspace at [obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) can be the hub instead of a Git remote: your computers, agents over MCP and the browser all edit one vault. Its sync script (`obsidian-wiki-sync.py`, downloaded from **Connect an agent** in the workspace) syncs a local vault, an `@name` vault or a Git URL with it. A computer gets in one of two ways:
 
 | Way | Use it for | How |
 |---|---|---|
-| Browser sign-in | Your own laptop or desktop | `python3 obsidian-wiki-sync.py --login` opens the workspace; choose what the computer may reach and type the 8-character code. The code hands it its own API key, works once and expires in 3 minutes. |
-| Copied key | Servers, CI, scripts | Select **Create an API key**. It is shown once and lasts until you revoke it. |
+| Sign-in code | Your own laptop or desktop | `python3 obsidian-wiki-sync.py --login` opens the workspace; choose what the computer may reach and type the 8-character code. It works once and expires in 3 minutes. |
+| Access token (API key) | Servers, CI, scripts | Create it under **Connect an agent**. It is shown once and lasts until you revoke it. |
 
-The script reads these settings from the environment first, then from the global obsidian-wiki config (`~/.config/obsidian-wiki/config`, or `~/.obsidian-wiki/config` on older installs), so an open-source setup can keep them next to `OBSIDIAN_VAULT_PATH`:
+The script reads these keys from the environment first, then from the global obsidian-wiki config (`~/.config/obsidian-wiki/config`, or `~/.obsidian-wiki/config` on older installs), so an open-source setup can keep them next to `OBSIDIAN_VAULT_PATH`:
 
 | Key | Purpose |
 |---|---|
-| `OBSIDIAN_WIKI_SYNC_TOKEN` | An API key (`ows_…`). Skips sign-in entirely. |
+| `OBSIDIAN_WIKI_SYNC_TOKEN` | An access token (`ows_…`). Skips sign-in entirely. |
 | `OBSIDIAN_WIKI_ORIGIN` | Workspace address; defaults to `https://obsidian-wiki.prismor.dev`. |
 
-**Letting an agent do it.** **Copy instructions for agents** in the workspace gives a prompt that works for any agent. An agent on that computer (Claude Code, Codex, Cursor) downloads the script, asks you for a one-time code (safe to paste in the chat: single use, 3 minutes), runs `obsidian-wiki-sync.py --code XXXX-XXXX`, previews and syncs after you confirm. An assistant that can't run commands there, such as one in a chat app, uses the API with an API key instead; give it the key through its own secure credential link rather than the chat. `--code` refuses keys so they stay out of shell history.
+**Letting an agent do it.** **Copy instructions for agents** in the workspace gives a prompt for Claude Code, Codex or Cursor. The agent downloads the script, signs in, previews and syncs after you confirm. Give it a sign-in code in the chat (it is single use and expires in 3 minutes) and it runs `obsidian-wiki-sync.py --code XXXX-XXXX`. Never paste an access token into a chat: put it in the environment or the config file yourself. `--code` refuses tokens so they stay out of shell history.
 
-Full guides: [Open your wiki in Obsidian](https://obsidian-wiki.prismor.dev/docs/obsidian) and [Connect an agent](https://obsidian-wiki.prismor.dev/docs/agents).
+Each computer can be limited to download-only, or to some notes and folders; change that later under **Connect an agent**. Full guide: [Open your wiki in Obsidian](https://obsidian-wiki.prismor.dev/docs/obsidian).
 
 ## Visibility tags (optional)
 

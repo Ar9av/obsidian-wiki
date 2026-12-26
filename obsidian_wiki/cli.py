@@ -11,6 +11,7 @@ from any project.
 from __future__ import annotations
 
 import argparse
+import codecs
 import contextlib
 import json
 import os
@@ -70,11 +71,30 @@ def skills_dir() -> Path:
     """Return the directory holding the bundled skill folders."""
     for cand in (_pkg_dir() / "_data" / "skills", _pkg_dir().parent / "skills"):
         if cand.is_dir():
-            return cand
+            return _as_configured(cand)
     raise FileNotFoundError(
         "Could not locate bundled skills. Reinstall obsidian-wiki "
         "(`pip install --force-reinstall obsidian-wiki`)."
     )
+
+
+def _as_configured(skills: Path) -> Path:
+    """Spell *skills* through ``OBSIDIAN_WIKI_REPO`` when that is the same folder.
+
+    A version manager can keep a stable alias (mise: ``latest``) beside each
+    versioned install, while ``__file__`` always resolves to the versioned one.
+    A user who points the config at the alias keeps it, in the config and in the
+    skill links. A path that leads anywhere else is stale and gets replaced.
+    """
+    configured = _read_config_value("OBSIDIAN_WIKI_REPO")
+    if configured:
+        alias = Path(configured).expanduser() / skills.name
+        try:
+            if alias.is_absolute() and alias.samefile(skills):
+                return alias
+        except OSError:
+            pass
+    return skills
 
 
 def extension_dir() -> Path | None:
@@ -708,8 +728,26 @@ def _refresh_installed_skills() -> int:
     return refreshed
 
 
+def _other_install() -> str:
+    """The copy of obsidian-wiki that set up the skills, when it isn't the running one.
+
+    Empty when the running copy may refresh them: it is the same install (an
+    in-place upgrade), or the recorded one is unset or gone, so there is nothing
+    left to take over. A PR checkout, a scratch copy or a second install must not
+    repoint the user's skill links just because its version differs.
+    """
+    configured = _read_config_value("OBSIDIAN_WIKI_REPO")
+    recorded = Path(configured).expanduser() / "skills"
+    if not configured or not recorded.is_absolute():
+        return ""
+    try:
+        return "" if not recorded.is_dir() or recorded.samefile(skills_dir()) else configured
+    except OSError:  # there but unreadable: not ours to replace
+        return configured
+
+
 def _check_stale() -> None:
-    """Warn if the installed version doesn't match when setup last ran, or if skills are missing."""
+    """Refresh the skills after an upgrade; warn if they are missing or belong to another copy."""
     if not GLOBAL_CONFIG.is_file():
         print(
             f"⚠️  obsidian-wiki {__version__} is installed but setup has never been run.\n"
@@ -720,6 +758,13 @@ def _check_stale() -> None:
 
     setup_version = _read_config_value("OBSIDIAN_WIKI_VERSION")
     if setup_version and setup_version != __version__:
+        if other := _other_install():
+            print(
+                f"⚠️  your skills come from another copy of obsidian-wiki ({setup_version} in {other}).\n"
+                f"   This copy ({__version__}) left them alone. To switch to it, run `setup` with this copy.",
+                file=sys.stderr,
+            )
+            return
         try:
             # Everything here goes to stderr: the command that triggered the
             # check may be printing JSON on stdout.
@@ -1321,6 +1366,39 @@ def _maybe_set_timezone(vault_dir: Path, timezone_arg: str | None, vault_created
     return current
 
 
+def _rules_off_reason(args: argparse.Namespace) -> str:
+    """Why setup leaves the agents' instruction files alone; empty when it adds the rules."""
+    for flag in ("vault_only", "project_only", "no_rules"):
+        if getattr(args, flag, False):
+            return "--" + flag.replace("_", "-")
+    setting = os.environ.get("OBSIDIAN_AGENT_RULES") or _read_config_value("OBSIDIAN_AGENT_RULES")
+    return f"OBSIDIAN_AGENT_RULES={setting}" if setting.strip().lower() in {"off", "false", "0", "no"} else ""
+
+
+def _rules_lines(entries: list[dict[str, str]]) -> list[str]:
+    notes = {
+        "current": "already there",
+        "hosted": "left alone: it has the hosted wiki's saving rule",
+        "damaged": "left alone: our end marker is missing, delete the old block by hand",
+    }
+    return [f"   {e['agent']}: {notes.get(e['status'], e['status'])} ({e['path']})" for e in entries]
+
+
+def cmd_rules(args: argparse.Namespace) -> int:
+    """Add, remove or print the standing rules in the agents' global instruction files."""
+    from obsidian_wiki import agent_rules
+
+    if args.rules_action == "show":
+        print(agent_rules.RULES, end="")
+        return 0
+    entries = (agent_rules.install if args.rules_action == "install" else agent_rules.remove)(HOME)
+    for line in _rules_lines(entries) or ["   nothing to do"]:
+        print(line)
+    if args.rules_action == "remove":
+        print("   To keep `setup` from adding them again, put OBSIDIAN_AGENT_RULES=off in " + str(GLOBAL_CONFIG))
+    return 1 if any(e["status"].startswith(("failed", "damaged")) for e in entries) else 0
+
+
 def cmd_setup(args: argparse.Namespace) -> int:
     vault_only = getattr(args, "vault_only", False)
     if vault_only and (args.project is not None or args.project_only or args.remote):
@@ -1385,6 +1463,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
         except Exception as exc:  # never fail setup over an optional extra
             hooks_line = f"could not register ({exc}) — run `obsidian-wiki hooks install`"
 
+    # The hooks cover Claude Code only, and only remind. The rule in each agent's
+    # global instruction file is what makes agents save without being asked.
+    rules_off = _rules_off_reason(args)
+    if not rules_off:
+        from obsidian_wiki import agent_rules
+
+        print("\n Agent rules (keep the wiki up to date without being asked):")
+        for line in _rules_lines(agent_rules.install(HOME)):
+            print(line)
+        print("   Undo: obsidian-wiki rules remove")
+
     print("\n───────────────────────────────────────────────────")
     print(" Setup complete!\n")
     if vault_only:
@@ -1395,6 +1484,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print(f" Vault:            {vault_path}")
     print(f" Writing profile:  {writing_profile.resolve()}")
     print(f" Session hooks:    {hooks_line}")
+    if rules_off:
+        print(f" Agent rules:      skipped ({rules_off})")
     if sync_configured:
         print(" GitHub sync:      obsidian-wiki sync")
     print("\n Next steps:")
@@ -1565,7 +1656,14 @@ def cmd_graph_query(args: argparse.Namespace) -> int:
 
 
 def _print_json(result: dict, pretty: bool) -> None:
-    print(json.dumps(result, indent=2 if pretty else None, ensure_ascii=False))
+    # A pipe on Windows uses the ANSI codepage: "é" would come out as a byte that is
+    # not valid UTF-8, and other characters as "?" (`errors="replace"`, see
+    # `_configure_console_output`). Only a UTF-8 stream gets the text unescaped.
+    try:
+        utf8 = codecs.lookup(getattr(sys.stdout, "encoding", None) or "utf-8").name == "utf-8"
+    except LookupError:
+        utf8 = False
+    print(json.dumps(result, indent=2 if pretty else None, ensure_ascii=not utf8))
 
 
 def cmd_decide(args: argparse.Namespace) -> int:
@@ -2243,18 +2341,33 @@ def cmd_staging(args: argparse.Namespace) -> int:
         StagingConflict,
         StagingError,
         discard,
+        REVIEW_MIN_CONFIDENCE,
         list_staged,
         log_decisions,
         promote,
+        risks,
+        triage,
     )
 
     context = _resolve_schema_command_context(args.vault)
     if context is None:
         return 1
-    vault = context[0]
+    vault, config, _ = context
+
+    raw = config.get("WIKI_REVIEW_MIN_CONFIDENCE") or _read_config_value("WIKI_REVIEW_MIN_CONFIDENCE")
+    try:
+        floor = float(raw) if raw else REVIEW_MIN_CONFIDENCE
+        if not 0 <= floor <= 1:
+            raise ValueError
+    except ValueError:
+        print(f"error: WIKI_REVIEW_MIN_CONFIDENCE must be a number from 0 to 1, not {raw!r}", file=sys.stderr)
+        if args.staging_action == "triage":  # nothing goes live on a guess; reviewing by hand still works
+            return 1
+        floor = REVIEW_MIN_CONFIDENCE
 
     if args.staging_action == "list":
-        entries = [entry.as_dict() for entry in list_staged(vault)]
+        entries = [{**entry.as_dict(), "risks": risks(vault, entry.staged_path, min_confidence=floor)}
+                   for entry in list_staged(vault)]
         if args.json:
             print(json.dumps(entries, indent=2) if args.pretty else json.dumps(entries))
         elif not entries:
@@ -2262,12 +2375,35 @@ def cmd_staging(args: argparse.Namespace) -> int:
         else:
             for entry in entries:
                 print(f"{entry['kind']:>6}  {entry['live_path']}  ({entry['staged_path']})")
+                for risk in entry["risks"]:
+                    print(f"        {risk}")
             print(f"\n{len(entries)} staged file(s)")
         return 0
 
     if not args.path:
         print(f"error: `staging {args.staging_action}` needs a path", file=sys.stderr)
         return 1
+
+    if args.staging_action == "triage":
+        try:
+            result = triage(vault, args.path, min_confidence=floor)
+        except StagingError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        log_decisions(vault, result["promoted"])
+        if args.json:
+            print(json.dumps(result, indent=2) if args.pretty else json.dumps(result))
+            return 0
+        for item in result["promoted"]:
+            print(f"live  {item['live_path']}")
+        for item in result["held"]:
+            print(f"held  {item['staged_path']}  ({'; '.join(item['why'])})")
+        return 0
+
+    if len(args.path) > 1:
+        print(f"error: `staging {args.staging_action}` takes one path", file=sys.stderr)
+        return 1
+    args.path = args.path[0]
 
     try:
         if args.staging_action == "promote":
@@ -2316,6 +2452,67 @@ def cmd_raw_expire(args: argparse.Namespace) -> int:
     for r in results:
         print(f"{verb}  {r.path}  (expired {r.expires})" + (f" -> {r.dest}" if r.dest else ""))
     print(f"{len(results)} expired note(s)" + ("" if args.apply or not results else " (dry run; pass --apply)"))
+    return 0
+
+
+def cmd_sources(args: argparse.Namespace) -> int:
+    """Take a source back out of the wiki, or check an ingested web page for changes."""
+    from obsidian_wiki.sources import SourceError, compare_url, list_urls, remove_source, save_url
+    from obsidian_wiki.staging import StagingError
+
+    context = _resolve_schema_command_context(args.vault)
+    if context is None:
+        return 1
+    vault, config, _ = context
+    action = args.sources_action
+    try:
+        if action == "remove":
+            link_format = (config.get("OBSIDIAN_LINK_FORMAT") or _read_config_value("OBSIDIAN_LINK_FORMAT")
+                           or "wikilink").strip()
+            result = remove_source(vault, args.source, apply=args.apply, link_format=link_format)
+        elif action == "urls":
+            result = list_urls(vault, older_than=args.older_than)
+        else:
+            fetched = (sys.stdin.buffer.read() if args.file == "-" else Path(args.file).expanduser().read_bytes())
+            text = fetched.decode("utf-8", errors="replace")
+            result = (compare_url(vault, args.url, text) if action == "compare"
+                      else save_url(vault, args.url, text, args.pages, fetched_with=args.fetched_with))
+    except (SourceError, StagingError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2 if args.pretty else None))
+        return 0
+    if action == "urls":
+        for item in result:
+            print(f"{'due' if item['due'] else 'ok':<4} {item['last_seen'] or 'never':<10}  {item['url']}"
+                  + ("" if item["snapshot"] else "  (no saved copy)"))
+        print(f"{sum(item['due'] for item in result)} of {len(result)} web source(s) due for a check")
+        return 0
+    if action == "compare":
+        print(f"{result['status']}  {result['url']}")
+        print("\n".join(result.get("diff", [])))
+        if result.get("diff_lines", 0) > len(result.get("diff", [])):
+            print(f"... {result['diff_lines'] - len(result['diff'])} more line(s)")
+        return 0
+    if action == "save":
+        print(f"saved {result['snapshot']}")
+        return 0
+    for item in result["archive"]:
+        print(f"archived  {item['page']} -> {item['archived_to']}" if args.apply else f"archive   {item}")
+    for item in result["rebuild"]:
+        print(f"keep      {item['page']}  ({item['why']}; needs a rebuild without this source)")
+    for page in result["missing"]:
+        print(f"missing   {page}  (listed, not on disk)")
+    for page in result["ignored"]:
+        print(f"ignored   {page}  (not a wiki page)")
+    if args.apply:
+        print(f"Removed {', '.join(result['sources'])} from the manifest. Undo record: {result['record']}")
+        print("The source file was not touched. Run `obsidian-wiki lint` to find links to archived pages.")
+        if result.get("memory_error"):
+            print(f"warning: {result['memory_error']}", file=sys.stderr)
+    else:
+        print(f"{len(result['archive'])} page(s) to archive, {len(result['rebuild'])} to keep (dry run; pass --apply)")
     return 0
 
 
@@ -4034,10 +4231,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     st = sub.add_parser(
         "staging",
-        help="list, promote, or discard pages waiting in _staging/ (WIKI_STAGED_WRITES)",
+        help="list, promote, discard, or triage pages waiting in _staging/ (WIKI_STAGED_WRITES)",
     )
-    st.add_argument("staging_action", choices=["list", "promote", "discard"], help="what to do")
-    st.add_argument("path", nargs="?", help="staged path, as printed by `staging list`")
+    st.add_argument("staging_action", choices=["list", "promote", "discard", "triage"],
+                    help="what to do (triage: send the named pages live unless they need a person)")
+    st.add_argument("path", nargs="*", help="staged path, as printed by `staging list` (triage takes several)")
     st.add_argument("--vault", dest="vault", help="vault path or @name (defaults via CWD .env, then global config)")
     st.add_argument("--expect-staged", metavar="SHA", help="refuse if the staged file no longer matches this revision")
     st.add_argument("--expect-live", metavar="SHA", help="refuse if the live page no longer matches this revision")
@@ -4049,6 +4247,29 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     st.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
     st.set_defaults(func=cmd_staging)
+
+    sc = sub.add_parser("sources", help="take a source back out of the wiki, or check ingested web pages for changes")
+    sc_sub = sc.add_subparsers(dest="sources_action", required=True)
+    scr = sc_sub.add_parser(
+        "remove",
+        help="archive the pages only this source supports and drop it from the manifest; dry run unless --apply",
+    )
+    scr.add_argument("source", help="manifest key, file path, or URL of the ingested source")
+    scr.add_argument("--apply", action="store_true", help="make the change (default: only show it)")
+    scu = sc_sub.add_parser("urls", help="list ingested web addresses, oldest check first")
+    scu.add_argument("--older-than", type=int, default=30, metavar="DAYS", help="days before a page is due again (default 30)")
+    scc = sc_sub.add_parser("compare", help="diff a freshly fetched web page against the saved copy; changes no page")
+    scv = sc_sub.add_parser("save", help="keep a fetched web page in _raw/_archived/ and record it on its pages")
+    for parser_ in (scc, scv):
+        parser_.add_argument("url", help="the ingested web address")
+        parser_.add_argument("file", help="the fetched text, or - for stdin")
+    scv.add_argument("--pages", nargs="+", required=True, metavar="PAGE", help="pages built from it")
+    scv.add_argument("--with", dest="fetched_with", default="", metavar="TOOL", help="what fetched it, so the next check uses the same")
+    for parser_ in (scr, scu, scc, scv):
+        parser_.add_argument("--vault", help="vault path or @name (defaults via CWD .env, then global config)")
+        parser_.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+        parser_.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
+        parser_.set_defaults(func=cmd_sources)
 
     rx = sub.add_parser(
         "raw-expire",
@@ -4325,6 +4546,11 @@ def build_parser() -> argparse.ArgumentParser:
     hk.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
     hk.set_defaults(func=cmd_hooks)
 
+    ru = sub.add_parser("rules", help="the standing rules that make agents keep the wiki up to date on their own")
+    ru.add_argument("rules_action", choices=["show", "install", "remove"],
+                    help="print them (to paste into an agent without a rules file), or add/remove them in every agent's global instructions")
+    ru.set_defaults(func=cmd_rules)
+
     mc = sub.add_parser("mcp", help="serve the vault's memory tools over stdio (needs the [server] extra)")
     mc.add_argument("--vault", help="vault path (default: resolved from .env or the global config)")
     mc.set_defaults(func=cmd_mcp)
@@ -4552,6 +4778,12 @@ def _add_setup_args(sp: argparse.ArgumentParser) -> None:
         help="skip registering the SessionStart/Stop hooks in ~/.claude/settings.json",
     )
     sp.add_argument(
+        "--no-rules",
+        action="store_true",
+        help="skip adding the keep-the-wiki-up-to-date rules to your agents' global instructions "
+        "(~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, …)",
+    )
+    sp.add_argument(
         "--remote",
         metavar="URL",
         help="GitHub (or any git host) repo URL for vault sync — skips the interactive "
@@ -4592,7 +4824,7 @@ def main(argv: list[str] | None = None) -> int:
     # and `info` (which calls _check_stale itself with richer output).
     # `memory` runs from the SessionStart hook and from every write skill, and
     # `hooks` is what fixes the thing the nag is about; nagging there is noise.
-    if getattr(args, "command", None) not in ("setup", "install-hermes", "info", "doctor", "memory", "hooks", "update-check", None):
+    if getattr(args, "command", None) not in ("setup", "install-hermes", "info", "doctor", "memory", "hooks", "rules", "update-check", None):
         _check_stale()
         line = _update_notice()
         if line:

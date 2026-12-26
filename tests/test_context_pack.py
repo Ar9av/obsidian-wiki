@@ -87,6 +87,25 @@ Body.
     assert ">-" not in rendered
 
 
+def test_load_pages_decodes_quoted_scalars(tmp_path: Path) -> None:
+    # The Chrome extension writes `title: "…"` with JSON escapes; they were kept literally.
+    vault = tmp_path / "vault"
+    write_note(vault, "notes/capture.md", r"""---
+title: "ZZ test: \"Harbor Seven\" lease & café notes"
+summary: 'It''s a lease'
+aliases: ["Harbor \"7\"", 'Seven''s']
+tags:
+  - "web-capture"
+---
+Body.
+""")
+    page = load_pages(vault)[0]
+    assert page.title == 'ZZ test: "Harbor Seven" lease & café notes'
+    assert page.summary == "It's a lease"
+    assert page.aliases == ('Harbor "7"', "Seven's")
+    assert page.tags == ("web-capture",)
+
+
 def test_load_pages_skips_control_and_staging_paths(tmp_path: Path) -> None:
     vault = tmp_path / "vault"
     for relative, text in (("AGENTS.md", "# Instructions\n"), ("hot.md", "# Hot\n"), ("_raw/draft.md", "# Draft\n"), ("_staging/review.md", "# Review\n"), ("_archives/old.md", "# Old\n"), ("AI/kept.md", "# Kept\n\nUseful knowledge.\n")):
@@ -494,3 +513,16 @@ def test_rare_words_outrank_common_ones_and_question_filler_is_ignored(tmp_path:
     write_note(vault, "metrics.md", "# Metrics\n\nAgent traction: 4.5k monthly users and 149 trials.\n")
     ranked = rank_pages(load_pages(vault), "How much traction does your agent have?")
     assert ranked[0][0].path == "metrics.md", [page.path for page, _ in ranked]
+
+
+def test_short_terms_match_at_word_starts_not_inside_other_words(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    # "rent" sits inside current/different/parent; substring matching makes it look common and
+    # gives these notes title hits, so the lease note that answers the question sinks.
+    write_note(vault, "current-priorities.md", "# Current priorities\n\nIncrease hiring this year; current plan stands.\n")
+    write_note(vault, "parent-company.md", "# Parent company\n\nThe parent reports revenue each year.\n")
+    write_note(vault, "different-approaches.md", "# Different approaches\n\nA different team may increase scope next year.\n")
+    write_note(vault, "torrent-notes.md", "# Torrent notes\n\nCurrent seeding ratio is different every year.\n")
+    write_note(vault, "office-lease.md", "# Office lease\n\nMonthly rent is 18,400 USD, rising 3 percent each year.\n")
+    ranked = rank_pages(load_pages(vault), "rent increase each year")
+    assert ranked[0][0].path == "office-lease.md", [page.path for page, _ in ranked]

@@ -102,7 +102,7 @@ plugin. Syncthing or any other folder sync on a bind-mounted vault works too. Le
 Set `WIKI_READ_KEY` to a second, different key and hand it to agents that should consult the vault
 but not edit it (a CI job, a shared team bot, a hosted product you're trying out):
 
-- Over **MCP** that key sees four tools: `memory_search`, `memory_read`, `memory_context_pack`
+- Over **MCP** that key sees four tools: `memory_search`, `memory_read` (which also lists the pages that link to the one it reads), `memory_context_pack`
   and `memory_recap`. The write tools are not listed at all, so the agent never plans around one it
   can't call.
 - Over **REST**, every write route answers **403**.
@@ -186,7 +186,7 @@ type.
 
 ### Railway
 
-Create a service from this repo, then point **Settings → Config-as-code** at
+Create a service from this repo, then point **Settings > Config-as-code** at
 [`deploy/railway.json`](../deploy/railway.json). It builds the Dockerfile, checks `/health`, and
 refuses to deploy until a volume is mounted at `/vault`. Add the volume and `WIKI_API_KEY`
 (plus `WIKI_TRUSTED_PROXIES=*`), then generate a domain under **Networking**.
@@ -209,7 +209,14 @@ and the image's `io.modelcontextprotocol.server.name` label.
 
 `obsidian-wiki ui` opens a browser viewer for the resolved vault on `http://127.0.0.1:3114/ui`: an overview, page browser with search, rendered pages with backlinks, the link graph, the activity log, profile facts and open threads (add, close, forget), the hot cache, and the health, staging and sources views. It binds to loopback only and needs no key unless `WIKI_API_KEY` is set. `--port` and `--vault` override the defaults; `--no-open` skips the browser tab.
 
-**Connect an agent** (in the viewer's sidebar) generates ready-to-paste MCP configs for Claude Code, Codex, Cursor, Claude Desktop, Gemini CLI, VS Code / Copilot, Windsurf, and any other MCP client, either over stdio or over HTTP to this server. The stdio configs launch `python -m obsidian_wiki mcp --vault <vault>` with the server's own interpreter, so they work in GUI apps that can't see your `PATH`. HTTP configs read the key from `WIKI_API_KEY` and never embed it. The server also sends usage instructions to every MCP client when it connects (the read-only server sends only the read half), so most agents call `memory_recap` at session start without any setup. For a client that ignores server instructions, the page gives you the same text to paste into `AGENTS.md` or a system prompt.
+**Connect an agent** (in the viewer's sidebar) generates ready-to-paste MCP configs for Claude Code, Codex, Cursor, Claude Desktop, Gemini CLI, VS Code / Copilot, Windsurf, and any other MCP client, either over stdio or over HTTP to this server. The stdio configs launch `python -m obsidian_wiki mcp --vault <vault>` with the server's own interpreter, so they work in GUI apps that can't see your `PATH`. HTTP configs read the key from `WIKI_API_KEY` and never embed it. The server also sends usage instructions to every MCP client when it connects (the read-only server sends only the read half), so most agents call `memory_recap` at session start without any setup.
+
+Each agent's tab also sets up automatic saving, so finished work reaches the vault without you asking:
+
+- **Claude Code, Codex and Gemini CLI on this machine** get the `obsidian-wiki setup` command, which installs the wiki skills, the [agent rules](cli.md#agent-rules) and, for Claude Code, the session hooks.
+- **Every other agent, and every agent connected over HTTP**, gets a short rule to paste into the file it loads each session; the tab names the file. The rule uses only the MCP tools and makes saving the last step of each task. The agent writes to `_raw/`, and the next `wiki-ingest` turns those notes into pages.
+
+`setup` makes agents save to your default vault, except in a project whose `.env` sets `OBSIDIAN_VAULT_PATH`: there they save to that vault. If the viewer has another vault open, the page shows the rule for every agent instead. Use the command or the rule for an agent, not both: where the `setup` rules are already present they win, and work goes to the vault they pick. `obsidian-wiki rules remove` takes them out of every agent on that computer.
 
 ### Working from the viewer
 
@@ -286,7 +293,7 @@ The hook covers writes that go through the server (`memory_write`, `memory_write
 
 The endpoint is `https://<your-host>/mcp/` (streamable HTTP), with `Authorization: Bearer <key>`.
 Keep the key in an environment variable rather than pasting it into a config file. The viewer's
-**Connect an agent** page writes these for you. With [OAuth](#sign-in-with-oauth) on, drop the
+**Connect an agent** page writes these for you, along with a rule that makes the agent save on its own. With [OAuth](#sign-in-with-oauth) on, drop the
 header in any client that supports sign-in (Codex: `codex mcp login wiki-memory`).
 
 **Claude Code**
@@ -320,7 +327,7 @@ bearer_token_env_var = "WIKI_API_KEY"
     "headers": { "Authorization": "Bearer ${input:wiki-key}" } } } }
 ```
 
-**Claude Desktop and claude.ai**: add it under **Settings → Connectors → Add custom connector**
+**Claude Desktop and claude.ai**: add it under **Settings > Connectors > Add custom connector**
 with the URL and an `Authorization: Bearer …` request header, or with no header when OAuth is on
 (Claude opens the sign-in page). Claude connects from Anthropic's
 cloud, so the server needs a public HTTPS address (the Caddy profile, or `tailscale funnel`). For a
@@ -397,6 +404,19 @@ and append a line to `log.md` through the shared memory writer, so an API write 
 parseable like every other operation. `created:` is preserved across updates. Use `category: "_raw"` for a
 rough capture you intend to promote with `wiki-ingest` later — the same role `_raw/` plays for the
 `wiki-capture` skill.
+
+The slug keeps letters and digits of every script (`JWT 만료 정책` becomes `jwt-만료-정책.md`), for the
+category folder too. A non-ASCII name that would pass 180 bytes is cut and ends in a short hash, and a title
+with no letter or digit, such as an emoji, becomes `untitled-<hash>.md`. Earlier versions kept only `a-z0-9`:
+a page they saved as, say, `jwt.md` or `untitled.md` is still the one updated when you write its title
+to the same category. Pages in a category whose folder name changed (`개념` was `untitled/`) stay in the
+old folder, and writing one again creates a second copy in the new folder; `obsidian-wiki lint` lists
+such pairs under `duplicate_titles`.
+
+Titles that shorten to the same name keep separate pages: after `C++` is saved as `c.md`, `C#` is saved as
+`c-<hash>.md`. Titles that differ only in case, spacing, emoji or sentence punctuation (`What's new?`,
+`What’s new`) are one page. A link goes by file name, as in Obsidian, where `[[C#]]` means the page `C`, so
+link to such a page with the returned `path`: `[[c-<hash>|C#]]`.
 
 `POST /v1/pages` writes exactly what you send. It does not distil, dedupe, or cross-link — those are
 the agent's job, via the `wiki-capture` and `cross-linker` skills. Call `POST /v1/memory/sync`

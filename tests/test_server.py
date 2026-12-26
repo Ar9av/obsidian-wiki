@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -68,6 +70,19 @@ def test_created_date_survives_an_update(client, tmp_path):
     body["content"] = "two"
     assert client.post("/v1/pages", json=body).json()["created"] == first["created"]
     assert (tmp_path / first["path"]).read_text().endswith("two\n")
+
+
+def test_update_keeps_the_frontmatter_it_does_not_set(client, tmp_path):
+    body = {"title": "Raft", "category": "concepts", "content": "old", "tags": ["a"], "summary": "s"}
+    page = tmp_path / client.post("/v1/pages", json=body).json()["path"]
+    extra = 'lifecycle: verified\nbase_confidence: 0.8\naliases:\n- Raft: the paper\n  - "x"\nnote: >-\n  tags: not a field\n'
+    page.write_text(page.read_text(encoding="utf-8").replace("\n---\n", f"\n{extra}---\n", 1), encoding="utf-8")
+    for _ in range(2):  # a second update must not pile up copies
+        client.post("/v1/pages", json={**body, "content": "new", "tags": ["b"], "summary": "t"})
+    front, text = page.read_text(encoding="utf-8").split("\n---\n", 1)
+    assert front.endswith("\n" + extra.rstrip()) and text.strip() == "new"
+    assert front.count("lifecycle:") == front.count("\ntags: [") == front.count("\nsummary:") == 1
+    assert "tags: [b]" in front
 
 
 def test_upsert_false_conflicts(client):
@@ -182,6 +197,29 @@ def test_status_reads_every_manifest_container_shape(client, tmp_path):
     assert by_id["tractorex"]["ingested_at"] == "2026-02-02"
     assert by_id["tractorex"]["missing_pages"] == ["concepts/gone.md"]
     assert by_id["r1"]["type"] == "wiki-research"
+
+
+def test_status_ignores_count_only_manifest_fields(client, tmp_path):
+    _page(tmp_path, "concepts/a.md")
+    manifest = {
+        "sources": {
+            "legacy.md": {"pages_created": 3},
+            "mixed.md": {
+                "pages_produced": ["concepts/a.md", "concepts/gone.md"],
+                "pages_created": 2,
+                "pages_in_vault": None,
+            },
+        },
+    }
+    (tmp_path / ".manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    response = client.get("/v1/status")
+    assert response.status_code == 200
+    by_id = {source["source_id"]: source for source in response.json()["sources"]}
+    assert by_id["legacy.md"]["pages_produced"] == 0
+    assert by_id["legacy.md"]["missing_pages"] == []
+    assert by_id["mixed.md"]["pages_produced"] == 2
+    assert by_id["mixed.md"]["missing_pages"] == ["concepts/gone.md"]
 
 
 def test_staging_diffs_new_and_updated_pages(client, tmp_path):
@@ -482,6 +520,9 @@ def test_inbox_writes_into_raw_and_stays_inside_it(client, tmp_path):
     assert up["path"].startswith("_raw/") and (tmp_path / up["path"]).read_bytes() == b"%PDF"
     assert len(client.get("/v1/inbox").json()["items"]) == 3
     assert client.get("/v1/status").json()["raw_files"] == 3  # the PDF counts, unlike raw_count
+    (tmp_path / "_raw" / "rejected-concepts-x.md").write_text("turned down in review", encoding="utf-8")
+    assert client.get("/v1/status").json()["raw_files"] == 3  # listed, but not waiting for an ingest
+    assert client.post("/v1/inbox/remove", json={"name": "rejected-concepts-x.md"}).status_code == 200
     assert client.post("/v1/inbox/remove", json={"name": "../log.md"}).status_code == 404
     assert client.post("/v1/inbox/remove", json={"name": up["name"]}).status_code == 200
     assert not (tmp_path / up["path"]).exists()
@@ -675,6 +716,65 @@ def test_bulk_write_rejects_the_whole_batch_before_writing_anything(client, tmp_
     assert not (tmp_path / "concepts/fresh.md").exists() and not (tmp_path / "concepts/same.md").exists()
 
 
+def test_non_ascii_titles_and_categories_get_their_own_page(client, tmp_path):
+    # All of these used to land on `untitled`, so each write replaced the one before it.
+    pages = [("개념", "개요"), ("참고", "개요"), ("concepts", "데이터베이스 선택"), ("concepts", "登入政策"), ("_초안", "개요")]
+    for category, title in pages:
+        written = client.post("/v1/pages", json=_body(title, category=category, content=f"{category}/{title}")).json()
+        assert written["path"] == f"{category}/{title.replace(' ', '-')}.md"
+    for category, title in pages:
+        page = client.get(f"/v1/pages/{category}/{title.replace(' ', '-')}.md").json()
+        assert page["markdown"].endswith(f"\n{category}/{title}\n")
+
+
+def test_bulk_write_takes_several_non_ascii_titles(client):
+    out = client.post("/v1/pages/bulk", json=[_body("JWT 만료 정책"), _body("JWT 저장 위치")])
+    assert out.status_code == 200
+    assert [p["path"] for p in out.json()["written"]] == ["concepts/jwt-만료-정책.md", "concepts/jwt-저장-위치.md"]
+
+
+def test_a_long_non_ascii_title_fits_a_file_name(client, tmp_path):
+    paths = [client.post("/v1/pages", json=_body("가" * 200 + end)).json()["path"] for end in ("나", "다")]
+    assert len(set(paths)) == 2 and all((tmp_path / path).is_file() for path in paths)
+
+
+def test_a_page_saved_under_its_old_ascii_name_is_still_updated(client, tmp_path):
+    old = _page(tmp_path, "concepts/untitled.md",
+                "---\ntitle: >-\n  로그인 정책\ncreated: 2020-01-02\n---\n\nOld body.\n")
+    assert client.post("/v1/pages", json=_body("데이터베이스 선택")).json()["path"] == "concepts/데이터베이스-선택.md"
+    assert "Old body." in old.read_text(encoding="utf-8")
+    assert client.post("/v1/pages", json=_body("로그인 정책", upsert=False)).status_code == 409
+    written = client.post("/v1/pages", json=_body("로그인 정책")).json()
+    assert (written["path"], written["created"]) == ("concepts/untitled.md", "2020-01-02")
+
+
+@pytest.mark.parametrize("titles", [
+    ("C++", "C#"),
+    ("C#", "C++"),
+    ("C", "C++", "C#"),
+    ("C++", "C 951a4d36", "C#"),  # the second title takes the name `C#` would get
+    ("C++", "C#", "C 951a4d36"),
+])
+def test_titles_that_shorten_to_one_name_keep_their_own_page(client, titles):
+    paths = [client.post("/v1/pages", json=_body(title)).json()["path"] for title in titles]
+    assert paths[0] == "concepts/c.md" and len(set(paths)) == len(titles)
+    for title, path in zip(titles, paths):
+        assert client.get(f"/v1/pages/{path}").json()["markdown"].endswith(f"\nabout {title}\n")
+        assert client.post("/v1/pages", json=_body(title, upsert=False)).status_code == 409
+        assert client.post("/v1/pages", json=_body(title)).json()["path"] == path
+    # Once each has a page, one batch can update them all.
+    out = client.post("/v1/pages/bulk", json=[_body(title) for title in titles]).json()
+    assert [page["path"] for page in out["written"]] == paths
+
+
+def test_a_link_finds_the_page_with_that_file_name(client, tmp_path):
+    """`[[C#]]` is a link to `C` in Obsidian (`#` starts a heading), so the path is what tells the pages apart."""
+    plus, sharp = (client.post("/v1/pages", json=_body(title)).json()["path"] for title in ("C++", "C#"))
+    _page(tmp_path, "concepts/notes.md", f"[[C#]] and [[{sharp[:-3]}|C#]]\n")
+    assert client.get("/v1/graph").json()["edges"] == sorted(
+        ["notes", path.removeprefix("concepts/").removesuffix(".md")] for path in (plus, sharp))
+
+
 def test_bulk_write_is_a_write_tool_only(client):
     import anyio
 
@@ -708,6 +808,18 @@ def test_memory_forget_archives_a_page_recoverably(client, tmp_path):
     for bad in ("index.md", "_meta/profile.md", "../outside.md", "concepts/missing.md", "AGENTS.md", "concepts/node_modules/x.md"):
         with pytest.raises(HTTPException):
             server.forget_page(bad)
+
+
+def test_memory_read_lists_the_pages_that_link_here(client, tmp_path):
+    server = sys.modules["obsidian_wiki.server"]
+    _page(tmp_path, "concepts/Offline first.md", "---\ntitle: o\n---\nSelf [[Offline first]].\n")
+    _page(tmp_path, "concepts/wiki.md", "---\ntitle: w\n---\nSee [[Offline first|it]].\n")
+    _page(tmp_path, "notes/md.md", "---\ntitle: m\n---\nSee [it](../concepts/Offline%20first.md#why).\n")
+    _page(tmp_path, "concepts/code.md", "---\ntitle: c\n---\nNot a link: `[[Offline first]]`.\n")
+    _page(tmp_path, "_raw/draft.md", "---\ntitle: d\n---\n[[Offline first]]\n")
+    out = server.read_page_with_backlinks("concepts/Offline first.md")
+    assert out["backlinks"] == ["concepts/wiki.md", "notes/md.md"] and "Self" in out["markdown"]
+    assert server.read_page_with_backlinks("_raw/draft.md")["backlinks"] == []
 
 
 def test_read_only_server_does_not_expose_memory_forget(client):
@@ -756,6 +868,26 @@ def test_mcp_servers_carry_instructions_and_read_only_has_no_write_advice(monkey
     assert "memory_sync" not in server.mcp_read.instructions
     assert "memory_profile" in server.mcp.instructions and "memory_profile" not in server.mcp_read.instructions
     assert "secrets" in server.mcp.instructions and "project" in server.mcp_read.instructions
+    assert "LAST STEP OF EVERY TASK" in server.mcp.instructions
+    assert "LAST STEP" not in server.mcp_read.instructions
+
+
+def test_the_viewers_saving_rule_names_only_tools_the_server_has(client):
+    server = sys.modules["obsidian_wiki.server"]
+    text = (Path(__file__).parent.parent / "ui/src/lib.js").read_text(encoding="utf-8")
+    rule = text.split("export const AGENT_INSTRUCTIONS = `", 1)[1].split("credentials to memory.`", 1)[0]
+    named = set(re.findall(r"memory_\w+", rule))
+    assert {"memory_write", "memory_sync"} <= named <= {tool[0] for tool in server._TOOLS}
+
+
+def test_connect_reports_a_default_vault_other_than_the_open_one(tmp_path, monkeypatch):
+    from obsidian_wiki import ui_tools
+
+    monkeypatch.setattr(ui_tools, "config_dir", lambda: tmp_path)
+    assert ui_tools.other_default_vault(tmp_path / "a") == ""  # no default yet
+    (tmp_path / "config").write_text(f'OBSIDIAN_VAULT_PATH="{(tmp_path / "a").as_posix()}"\n', encoding="utf-8")
+    assert ui_tools.other_default_vault(tmp_path / "a") == ""
+    assert ui_tools.other_default_vault(tmp_path / "b") == str((tmp_path / "a").resolve())
 
 
 def test_write_hook_covers_bulk_writes_and_a_veto_rejects_the_whole_batch(client, tmp_path, monkeypatch):

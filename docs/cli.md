@@ -40,7 +40,7 @@ obsidian-wiki doctor --vault /other/vault --project .
 obsidian-wiki doctor --strict          # exit non-zero on warnings too
 ```
 
-After an upgrade, the next command other than `setup`, `info`, `doctor`, `memory`, and `hooks` refreshes the skills in every agent directory setup already installed into, in the same symlink or copy mode, and records the new version. It never adds skills to an agent you didn't set up. Those commands also print a one-line notice when a newer release is on PyPI. The check runs at most once a day, fails silently offline, and is off in CI or with `OBSIDIAN_WIKI_NO_UPDATE_CHECK=1`.
+After an upgrade, the next command other than `setup`, `info`, `doctor`, `memory`, and `hooks` refreshes the skills in every agent directory setup already installed into, in the same symlink or copy mode, and records the new version. It never adds skills to an agent you didn't set up. Only the copy that ran setup does this. A second install or a source checkout leaves your skills alone and prints a line saying which copy they come from; run `setup` from the copy you want to switch. Those commands also print a one-line notice when a newer release is on PyPI. The check runs at most once a day, fails silently offline, and is off in CI or with `OBSIDIAN_WIKI_NO_UPDATE_CHECK=1`.
 
 ### Hermes profile installation
 `install-hermes` accepts `--hermes-home` (or requires `HERMES_HOME`), repeatable
@@ -73,6 +73,28 @@ obsidian-wiki hooks install    # if you ran setup --no-hooks and changed your mi
 
 `hooks status` is the answer to "why is nothing being injected?". Both hooks exit silently on every failure so they can never break a session, which also means a missing registration or an unreachable package is invisible from inside one. `doctor` runs the same check. Set `WIKI_RECAP_DEBUG=1` to have the recap hook explain each silent exit on stderr.
 
+### Agent rules
+
+Hooks exist for Claude Code only, and the Stop hook only reminds. What makes every agent keep the wiki up to date on its own is a rule in the file it reads in each session: look in the wiki before answering about your work, and save decisions, finished work and fixes as the last step of a task. `setup` adds it by default.
+
+| Command | What it does |
+|---|---|
+| `rules show` | Print the rules, to paste into an agent that has no global instruction file (Cursor's user rules, a chat app) |
+| `rules install` | Add them to every agent below that is on this machine, or bring an older copy up to date |
+| `rules remove` | Take them out again and leave the rest of each file alone |
+
+| Agent | File |
+|---|---|
+| Claude Code | `~/.claude/CLAUDE.md` |
+| Codex | `~/.codex/AGENTS.override.md` if you have one, else `~/.codex/AGENTS.md` |
+| Gemini CLI | `~/.gemini/GEMINI.md` |
+| GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` |
+| Kiro | `~/.kiro/steering/obsidian-wiki.md` |
+| Pi | the context file you already have in `~/.pi/agent/`, else `AGENTS.md` there |
+| OpenCode | `~/.config/opencode/AGENTS.md` if it exists; without one OpenCode reads `~/.claude/CLAUDE.md` |
+
+The rules sit between `obsidian-wiki-rules` markers and nothing outside them changes. A file that already has the hosted wiki's saving rule is left alone, so work is not saved twice. Skip them with `setup --no-rules`, or for good with `OBSIDIAN_AGENT_RULES=off` in the environment or the global config. Upgrading never adds them: re-run `setup` or `rules install`. `setup.sh` (git clone) does not add them either, because it installs only some of the skills globally.
+
 A malformed `settings.json` is refused rather than overwritten.
 
 ### Upgrading the framework
@@ -88,9 +110,9 @@ The next command refreshes the skills already installed in your agents; run
 | Command | What it does |
 |---|---|
 | `query <question>` | Answer a question from the configured vault's index |
-| `lint [vault]` | Find missing frontmatter, broken links, duplicates, orphans, `snapshot_mismatch` (a warning when optional `snapshots:` does not match the ledger invert — the page is reported, never rewritten, and `--strict` does not promote it), and `sources:` entries holding a machine absolute path (`machine_path_sources`, a warning — the page is reported, never rewritten), and counts or amounts with no date on the line, such as `23 stars` or `55 customers` (`undated_claims`, a warning with page and line; dated headings, `journal/`, code, and quotes are exempt), and manifest sources whose listed pages are empty or all missing (`uncovered_sources`, a warning — a source dropped between ingest and now), and `[[page#Heading]]` / `[[page#^block-id]]` links whose target page exists but whose heading or block id does not (`broken_heading_anchors`, a warning with page, target and anchor; headings match ignoring case and punctuation, nested `#H1#H2` checks the last segment, code is ignored — such a link silently opens the page at the top), and Markdown files over 1,000,000 bytes, which Obsidian can't open (`oversized_pages`, a warning with the size in bytes; `_raw/` is included, since Obsidian loads it too). Paths listed in the vault-root `.okignore` (gitignore-style: `_inbox/`, `/notes/old`, `*.draft.md`; no `!` negation) are skipped, as they are by the other commands that read pages (`query`, `graph-query`, `graph-analyse`, `context-pack`, `recall`, `trust-*`, `memory`, `staging list`, `batch-plan`, the server's search and status). It hides pages from those walks and is not access control: a path you name yourself still opens (`staging promote`, the server's `read_page`), and `sync` still commits ignored files |
+| `lint [vault]` | Find missing frontmatter, broken links, duplicates, orphans, `snapshot_mismatch` (a warning when optional `snapshots:` does not match the ledger invert — the page is reported, never rewritten, and `--strict` does not promote it), and `sources:` entries holding a machine absolute path (`machine_path_sources`, a warning — the page is reported, never rewritten), `^[file.md:42-58]` citations whose lines don't exist (`broken_citations`, a warning), and counts or amounts with no date on the line, such as `23 stars` or `55 customers` (`undated_claims`, a warning with page and line; dated headings, `journal/`, code, and quotes are exempt), and manifest sources whose listed pages are empty or all missing (`uncovered_sources`, a warning — a source dropped between ingest and now), and `[[page#Heading]]` / `[[page#^block-id]]` links whose target page exists but whose heading or block id does not (`broken_heading_anchors`, a warning with page, target and anchor; headings match ignoring case and punctuation, nested `#H1#H2` checks the last segment, code is ignored — such a link silently opens the page at the top), and Markdown files over 1,000,000 bytes, which Obsidian can't open (`oversized_pages`, a warning with the size in bytes; `_raw/` is included, since Obsidian loads it too). Paths listed in the vault-root `.okignore` (gitignore-style: `_inbox/`, `/notes/old`, `*.draft.md`; no `!` negation) are skipped, as they are by the other commands that read pages (`query`, `graph-query`, `graph-analyse`, `context-pack`, `recall`, `trust-*`, `memory`, `staging list`, `batch-plan`, the server's search and status). It hides pages from those walks and is not access control: a path you name yourself still opens (`staging promote`, the server's `read_page`), and `sync` still commits ignored files |
 | `eval` | Score the query index against a gold set — recall@k, MRR, intent accuracy |
-| `recall [prompt]` | Print up to 4 notes relevant to a prompt as `[[link]] — summary` lines, or nothing. A note counts only when at least two prompt words match its title, aliases, tags, or summary as whole words. `--hook` reads a Claude Code UserPromptSubmit payload from stdin; `--max-notes`, `--max-chars` |
+| `recall [prompt]` | Print up to 4 notes relevant to a prompt as `[[link]] — summary` lines, or nothing. A note counts only when at least two prompt words match its title, aliases, tags, or summary as whole words. Pages with a `superseded_by`, or outside their `valid_from`/`valid_until` dates, are left out. `--hook` reads a Claude Code UserPromptSubmit payload from stdin; `--max-notes`, `--max-chars` |
 
 ```bash
 obsidian-wiki query "what do I know about MCP security?"
@@ -202,7 +224,7 @@ snapshots:
 
 `illegal_lifecycle_transitions` compares each page's current `lifecycle` against the value recorded in `_meta/trust-ledger.json` at its last review, and flags moves the state machine forbids: any state falling back to `draft` (only ingest sets `draft`), and any exit from `archived` (a restore is a deliberate delete-and-recreate, not a transition).
 
-`draft → verified` is deliberately **not** flagged — ledger snapshots are sparse, so a legitimate intermediate `reviewed` may have happened between two reviews.
+`draft` to `verified` is deliberately **not** flagged — ledger snapshots are sparse, so a legitimate intermediate `reviewed` may have happened between two reviews.
 
 The check warns by default and fails only under `--strict-trust`. Pages whose ledger entry predates the `lifecycle` field carry no baseline and are skipped silently, so existing vaults behave exactly as before until their next `trust-record`.
 
@@ -480,7 +502,7 @@ obsidian-wiki memory status --json
 
 ### Timestamps
 
-`memory now` prints the stamp a skill should write into `created:` / `updated:`: UTC in the `Z` spelling by default, or — when the frontmatter of `index.md` carries `timezone: America/Detroit` — that zone, with its own offset for the instant. `--date` prints the bare calendar day. The same clock stamps the log, `hot.md`, the `_meta/` tables, and backup directory names, and `memory status` shows the zone in use. A zone name Python cannot resolve is an error, not a UTC stamp. See [Memory Surface → Timestamps](memory.md#timestamps-and-the-vaults-timezone).
+`memory now` prints the stamp a skill should write into `created:` / `updated:`: UTC in the `Z` spelling by default, or — when the frontmatter of `index.md` carries `timezone: America/Detroit` — that zone, with its own offset for the instant. `--date` prints the bare calendar day. The same clock stamps the log, `hot.md`, the `_meta/` tables, and backup directory names, and `memory status` shows the zone in use. A zone name Python cannot resolve is an error, not a UTC stamp. See [Memory Surface: Timestamps](memory.md#timestamps-and-the-vaults-timezone).
 
 ```bash
 obsidian-wiki memory now            # 2026-10-10T14:40:37-04:00
@@ -503,7 +525,7 @@ A page in the trust ledger whose fingerprinted content changes (`created:`, body
 
 ### What is generated and what is yours
 
-`index.md` is **reconciled**, not overwritten. One section per category is regenerated from disk, and the preamble plus any section whose heading is not a category is preserved verbatim — a hand-written "Reading queue" section survives, a stale entry for a deleted page does not.
+`index.md` is **reconciled**, not overwritten. One section per category is regenerated from disk, and the preamble plus any section whose heading is not a category is preserved verbatim — a hand-written "Reading queue" section survives, a stale entry for a deleted page does not. With `index_folder_hubs: true` in its frontmatter, the same rebuild also writes each top-level folder's `index.md` and splits one past 500 KB into `<folder>/_index/` files; see [What is generated and what is yours](memory.md#what-is-generated-and-what-is-yours).
 
 `hot.md` is generated except for `## Key Takeaways`, which is the one slot a model writes on purpose. It carries across every rebuild unless `--takeaways` replaces it; `--takeaways -` reads the prose from stdin.
 
@@ -637,9 +659,12 @@ With `WIKI_STAGED_WRITES=true`, skills write pages into `_staging/` for review i
 
 | Command | What it does |
 |---|---|
-| `staging list` | Inventory `_staging/`, with each file's kind and content revisions |
+| `staging list` | Inventory `_staging/`, with each file's kind, content revisions, and `risks`: the reasons it needs a person |
 | `staging promote <path>` | Move a staged page to its live path |
-| `staging discard <path>` | Move a staged file back to `_raw/rejected-…` |
+| `staging discard <path>` | Move a staged file back to `_raw/rejected-…`, where ingest skips it unless you name it |
+| `staging triage <path>...` | Send the named pages live, except the ones that need a person. Used with `WIKI_STAGED_WRITES=risky` |
+
+`staging triage` holds a page when its `base_confidence` is missing or below `WIKI_REVIEW_MIN_CONFIDENCE` (default 0.4), when it adds a `contradicts` relationship, an `^[ambiguous]` claim or a `superseded_by` that the live page doesn't have, when required frontmatter is missing, when it keeps under 70% of the text of a live page of 500 characters or more, when it drops or renames one of the live page's `##` sections, when the live page changed after the draft was written, or when it is a `.patch.md`. It prints the reason for each page it holds. It only looks at the pages you name, because `_staging/` can also hold playbook revisions, which are always reviewed.
 
 `raw-expire [--apply] [--delete] [--json]` sweeps `_raw/` for unpromoted notes whose frontmatter `expires: YYYY-MM-DD` has passed: dry run by default, `--apply` moves them to `_raw/_expired/<task>/…`, `--delete` removes them. `_raw/_archived/`, manifest-ingested notes and each folder's `_index.md` are skipped. See [`_raw/` staging directory](configuration.md#_raw-staging-directory); `scripts/raw-expire.sh` is the cron wrapper.
 
@@ -710,7 +735,7 @@ obsidian-wiki undo --pending   # roll back what the last ingest wrote
 obsidian-wiki sync-setup https://github.com/you/my-wiki.git
 ```
 
-See [Configuration → Syncing your vault to GitHub](configuration.md#syncing-your-vault-to-github).
+See [Configuration: Syncing your vault to GitHub](configuration.md#syncing-your-vault-to-github).
 
 ## Trust ledger
 
@@ -741,7 +766,7 @@ Available for automation, scripting, and debugging. Skills call some of these in
 | `graph-analyse <vault> [--top N] [--snapshot] [--diff-against FILE]` | Graph analysis in pure Python (the graphify algorithm family): god nodes (degree), bridge pages (Brandes betweenness centrality), communities with cohesion scores, cross-community surprising connections, suggested questions, and — with `--diff-against` a previous `_insights.md` — a graph diff. Vault bookkeeping files (`index`, `log`, `hot`, `_insights`) are excluded. |
 | `graph-analyse <vault> --path A B` / `--around PAGE --depth N [--direction in\|out\|both]` | Query modes: shortest link path between two pages; N-hop neighbourhood of a page (`--direction in` = blast radius) |
 | `graph-analyse <vault> --links [all\|extracted\|inferred\|ambiguous]` | Page links by provenance (bare `--links` lists every state), read from the existing `^[inferred]` / `^[ambiguous]` markers: each link takes the nearest marker after it in the same paragraph, list item, table row or footnote, else `extracted`. Returns counts per state and the matching `{from, to, state}` rows. A link stated plainly anywhere counts as `extracted`. Paragraph-granular — put a link in its own bullet to mark it precisely |
-| `batch-plan <vault> <source_dir>` | Split a source directory into parallel-ingest batches, skipping unchanged files. Files inside the vault follow its `.okignore`, except an entry that excludes `source_dir` itself or a folder above it: naming the folder is the request to ingest it. `stats.skipped_okignored` counts the files `.okignore` excluded |
+| `batch-plan <vault> <source_dir>` | Split a source directory into parallel-ingest batches, skipping unchanged files. Files inside the vault follow its `.okignore`, except an entry that excludes `source_dir` itself or a folder above it: naming the folder is the request to ingest it. `stats.skipped_okignored` counts the files `.okignore` excluded, and `stats.skipped_unreadable` the entries that are not regular files: a dead symlink, a named pipe, a socket or a directory |
 | `cache-check <vault> <sources...>` | Which sources are new / modified / unchanged vs. `.manifest.json`. Vault-local sources no longer on disk are reported as `missing`; machine-local sources absent on this host (e.g. synced from another machine) are reported separately as `unavailable`. Covers hashed **file** sources only — a git repo is tracked under `projects` by commit, not by hash, so use `projects-check` for those |
 | `transcript <file\|->` | Read-only. Normalises a meeting or voice-note transcript (WebVTT, SRT, `Speaker: text` lines with or without `[hh:mm:ss]` stamps, bold-name markdown exports with a `## Transcript` section, Otter's name-and-time headers, or unlabelled dictation) into one record: title, date, speakers ordered by words spoken, duration, word count, a stable `meeting_id` (the file's `meeting_id`/`granola_id`/`id` frontmatter, else a content hash), and turns. Default output is condensed markdown with same-speaker turns merged and filler words removed; `--keep-fillers` keeps them, `--json` emits the record. A one-off `Label:` that never recurs and isn't bold is treated as text, so dictated "Idea: ..." lines aren't mistaken for speakers. Exits 1 when no text is found |
 | `ingest-guard <vault> <sources...>` | Read-only preflight before an ingest write. Each source name is reduced to an identity (document extensions such as `.pdf`, `.docx`, `.md` stripped, then slugged), so `report.pdf`, `_raw/report.md` and a page named `report.pdf.md` are recognised as one document. Each source is reported as `create` (no page claims the identity), `update` (exactly one page, the source's primary page, matched by stem or `title:`), or `blocked` (two or more pages; merge them with `wiki-dedup` first). `prior_sources` lists manifest keys with the same identity, and `siblings` lists other sources in the same call that share it (one document, one page). Redirect stubs are ignored. Directories are expanded like `batch-plan`. Exits 2 when any source is `blocked` |
@@ -749,7 +774,7 @@ Available for automation, scripting, and debugging. Skills call some of these in
 | `projects-check <vault> [--pretty]` | How far each `.manifest.json` `projects` entry has drifted from its checkout: `behind` (with a commit count), `current`, `unreachable` (the recorded sha no longer resolves or is no longer an ancestor — history was rewritten), `unsynced` (no `last_commit_synced` yet), `unavailable` (no usable checkout on this machine). Exits **2** when anything is `behind` or `unreachable`, so a scheduled run can branch on it; `unavailable`/`unsynced` exit 0, because an absent checkout is an absence of evidence, not a finding |
 | `cache-hash <path>` | Compute a file or directory hash (no manifest I/O) |
 | `ast-extract <path>` | Extract classes, functions, and imports from code — no LLM, no API calls |
-| `code-understand --project <dir> [--backend auto\|builtin\|codegraph\|graphify] [--since <sha>] [--changed <file>...] [--max-symbols N] [--pretty]` | Emit a ranked code-understanding focus map (symbols + file:line citations) for a project; CodeGraph when available, then an existing Graphify `graphify-out/graph.json`, built-in AST + rg otherwise. `--backend` beats the resolved `CODE_UNDERSTANDING_*` config (env → project `.env` → global config). Used by wiki-update Step 3b. |
+| `code-understand --project <dir> [--backend auto\|builtin\|codegraph\|graphify] [--since <sha>] [--changed <file>...] [--max-symbols N] [--pretty]` | Emit a ranked code-understanding focus map (symbols + file:line citations) for a project; CodeGraph when available, then an existing Graphify `graphify-out/graph.json`, built-in AST + rg otherwise. `--backend` beats the resolved `CODE_UNDERSTANDING_*` config (env, then project `.env`, then global config). Used by wiki-update Step 3b. |
 
 ```bash
 obsidian-wiki graph-query /path/to/vault "transformer architecture" --pretty
@@ -770,6 +795,34 @@ obsidian-wiki code-understand --project . --since <last_commit_synced> --pretty
 ```
 
 Most commands accept `--json` and/or `--pretty` for machine-readable output.
+
+### Removing a source, and re-checking web pages
+
+| Command | What it does |
+|---|---|
+| `sources remove <source> [--apply]` | Take an ingested source back out. Dry run unless `--apply` |
+| `sources urls [--older-than DAYS]` | List ingested web addresses, oldest check first, and mark the ones due (default 30 days) |
+| `sources compare <url> <file\|->` | Diff freshly fetched text against the saved copy. Prints `unchanged`, `changed`, `no_baseline` or `unusable`, and changes no page |
+| `sources save <url> <file\|-> --pages <page>... [--with TOOL]` | Keep fetched text as `_raw/_archived/web-<slug>-<date>.md`, and record it in the manifest and in each page's `snapshots:` |
+
+All four take `--vault` (a path or `@name`) and `--json`.
+
+```bash
+obsidian-wiki sources remove _raw/_archived/old-report.md            # show what would happen
+obsidian-wiki sources remove _raw/_archived/old-report.md --apply
+obsidian-wiki sources urls --older-than 60
+obsidian-wiki sources compare https://example.com/pricing fetched.md
+```
+
+**`sources remove`** names a source by its manifest key, `source_id`, file path or URL.
+
+- A page is archived only when nothing else supports it: no other manifest entry lists it, its `sources:` and `snapshots:` name nothing else, and its `lifecycle` is not `reviewed` or `verified`.
+- Every other page stays as it is. The command prints why, and adds one to-do listing those pages, because only an agent can take one source's claims out of a page built from several.
+- Nothing is deleted. Archived pages move to `_archives/forgotten/<date>/`, and the removed manifest entry is saved there as `removed-source.json`. To undo, move the pages back and restore the entry.
+- The source file is not touched. If it is still in a folder you ingest from, the next ingest sees it as new, so move it out first.
+- Links to archived pages become broken links. Run `obsidian-wiki lint` to find them.
+
+**`sources compare` never goes online.** The agent fetches the page with the tools it ingests with, and the command compares text, ignoring spacing. Text under 30% of the saved length is reported as `unusable`, since a login page or a blank render is not an edit. Fetch with the same tool as last time (`fetched_with` in the output), because two tools extract the same page differently.
 
 ### Manifest write safety
 

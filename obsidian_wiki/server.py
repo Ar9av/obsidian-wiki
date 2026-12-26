@@ -40,11 +40,12 @@ from obsidian_wiki import clock
 from obsidian_wiki.cache import _iter_entries
 from obsidian_wiki.context_pack import ContextError, build_context_pack
 from obsidian_wiki.graphrag import query as graph_query
-from obsidian_wiki.staging import StagingError, list_staged, resolve_in_vault
+from obsidian_wiki.staging import StagingError, is_rejected, list_staged, resolve_in_vault
 from obsidian_wiki.lint import lint_vault
+from obsidian_wiki.page_names import page_path, page_stem
 from obsidian_wiki import sync as vault_sync
 from obsidian_wiki.sync import _git
-from obsidian_wiki.vault import is_instruction_file, iter_md, iter_md_under, okignore_patterns, okignored, skipped_dir
+from obsidian_wiki.vault import iter_md, iter_md_under, okignore_patterns, okignored, split_frontmatter
 
 VAULT = Path(os.environ.get("OBSIDIAN_VAULT_PATH", "/vault")).expanduser()
 API_KEY = os.environ.get("WIKI_API_KEY", "")
@@ -93,14 +94,18 @@ def _resolve(rel: str) -> Path:
         raise HTTPException(400, str(exc)) from exc
 
 
-def _slug(title: str) -> str:
+def _ascii_slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "untitled"
 
 
 def _category_slug(category: str) -> str:
     """Slugify a category, preserving a reserved leading underscore."""
-    slug = _slug(category)
+    slug = page_stem(category, _ascii_slug(category))
     return f"_{slug}" if category.lower().startswith("_") else slug
+
+
+def _page_rel(title: str, category: str) -> str:
+    return page_path(VAULT, _category_slug(category), title, _ascii_slug(title))
 
 
 def search(q: str, limit: int = 8, path_prefix: str = "") -> dict[str, Any]:
@@ -120,7 +125,24 @@ def read_page(path: str) -> dict[str, Any]:
     return {"path": path, "markdown": target.read_text(encoding="utf-8")}
 
 
-_RESERVED_ROOT_FILES = frozenset({"index.md", "log.md", "hot.md"})
+MAX_BACKLINKS = 50
+
+
+def read_page_with_backlinks(path: str) -> dict[str, Any]:
+    """Read one wiki page, plus `backlinks`: the pages that link to it."""
+    from obsidian_wiki.graph_analysis import iter_pages, parse_vault_graph
+    from obsidian_wiki.links import PageIndex
+
+    page = read_page(path)
+    rel = _resolve(path).relative_to(VAULT.resolve()).as_posix()
+    rels = [p.relative_to(VAULT).as_posix() for p in iter_pages(VAULT)]
+    if rel not in rels:  # `_meta/`, `_raw/`, `index.md`: readable, but not in the graph
+        return {**page, "backlinks": []}
+    index = PageIndex(rels)
+    # ponytail: parses the whole vault per read, as search already does; cache by mtime if that gets slow.
+    outgoing, _ = parse_vault_graph(VAULT)
+    target = index.id_for(rel)
+    return {**page, "backlinks": [r for r in rels if target in outgoing.get(index.id_for(r), ())][:MAX_BACKLINKS]}
 
 
 def forget_page(path: str) -> dict[str, Any]:
@@ -130,31 +152,19 @@ def forget_page(path: str) -> dict[str, Any]:
     graph and lint skip, and which git keeps. Restore it by moving it back.
     Links to it become broken, so run `memory_sync` afterward and fix them.
     """
-    target = _resolve(path)
-    rel = target.relative_to(VAULT.resolve()).as_posix()
-    # Same notion of "a page" as the walkers: not instruction files, nothing under a hidden
-    # or skipped folder at any depth, and no `_`-prefixed folder (`_meta`, `_readouts`, ...).
-    parts = Path(rel).parts
-    if (target.suffix != ".md" or rel in _RESERVED_ROOT_FILES or is_instruction_file(Path(rel))
-            or skipped_dir(Path(rel)) or any(part.startswith("_") for part in parts)):
-        raise HTTPException(400, f"not a wiki page that can be forgotten: {path}")
-    if not target.is_file():
-        raise HTTPException(404, f"no such page: {path}")
-    day = clock.today(clock.wiki_timezone(VAULT))
-    dest = VAULT / "_archives" / "forgotten" / day / rel
-    with _VAULT_WRITE_LOCK:
-        n = 1
-        while dest.exists():  # forgotten twice in a day: keep both
-            n += 1
-            dest = dest.with_name(f"{Path(rel).stem}-{n}.md")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        target.replace(dest)
-        archived_to = dest.relative_to(VAULT).as_posix()
-        # So the vault's own log can answer "what happened to this page, and where is it now?"
-        from obsidian_wiki import memory as mem
+    from obsidian_wiki import memory as mem
+    from obsidian_wiki.sources import archive_page
 
-        mem.append_log(VAULT, "API_FORGET", {"page": rel, "archived_to": archived_to})
-    return {"forgotten": rel, "archived_to": archived_to}
+    with _VAULT_WRITE_LOCK:
+        try:
+            done = archive_page(VAULT.resolve(), path)
+        except StagingError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        # So the vault's own log can answer "what happened to this page, and where is it now?"
+        mem.append_log(VAULT, "API_FORGET", done)
+    return {"forgotten": done["page"], "archived_to": done["archived_to"]}
 
 
 def _folded(key: str, value: str) -> str:
@@ -220,23 +230,43 @@ def write_page(
     summary: str = "",
     upsert: bool = True,
 ) -> dict[str, Any]:
-    rel = f"{_category_slug(category)}/{_slug(title)}.md"
-    target = _resolve(rel)
+    rel = _page_rel(title, category)
+    _resolve(rel)
     content = _write_hook(rel, title, category, content, tags or [], sources or [], summary)
     with _VAULT_WRITE_LOCK:
-        return _write_page_locked(rel, target, title, category, content,
+        # Again under the lock: the path depends on what is on disk, and the hook may take seconds.
+        rel = _page_rel(title, category)
+        return _write_page_locked(rel, _resolve(rel), title, category, content,
                                   tags=tags, sources=sources, summary=summary, upsert=upsert)
+
+
+#: The frontmatter memory_write sets itself; every other key on a page is someone else's.
+_WRITTEN_KEYS = {"title", "category", "tags", "sources", "summary", "created", "updated"}
+
+
+def _other_frontmatter(text: str) -> list[str]:
+    """The lines of the fields memory_write does not set (lifecycle, aliases, ...), as they stand."""
+    kept, keep = [], False
+    for line in split_frontmatter(text)[0].splitlines():
+        key = re.match(r"([^\s#:-][^:]*):(?:\s|$)", line)
+        if key:  # anything else continues the field above it
+            keep = key.group(1).strip().strip("\"'") not in _WRITTEN_KEYS
+        if keep:
+            kept.append(line)
+    return kept
 
 
 def _write_page_locked(rel, target, title, category, content, *, tags, sources, summary, upsert):
     if target.exists() and not upsert:
         raise HTTPException(409, f"page already exists: {rel}")
     today = clock.today(clock.wiki_timezone(VAULT))
-    created = today
+    created, others = today, []
     if target.exists():
-        # Preserve the original created: date across updates.
-        match = re.search(r"^created:\s*(\S+)", target.read_text(encoding="utf-8"), re.MULTILINE)
+        # Preserve the original created: date, and fields this call cannot carry, across updates.
+        old = target.read_text(encoding="utf-8")
+        match = re.search(r"^created:\s*(\S+)", old, re.MULTILINE)
         created = match.group(1) if match else today
+        others = _other_frontmatter(old)
     front = "\n".join(
         [
             "---",
@@ -247,6 +277,7 @@ def _write_page_locked(rel, target, title, category, content, *, tags, sources, 
             _folded("summary", summary) if summary else "summary:",
             f"created: {created}",
             f"updated: {today}",
+            *others,
             "---",
             "",
             "",
@@ -352,7 +383,7 @@ def write_pages(pages: list[PageWrite]) -> dict[str, Any]:
     # rejects the whole batch before anything is written, like every other check here.
     hooked = []
     for page in pages:
-        rel = f"{_category_slug(page.category)}/{_slug(page.title)}.md"
+        rel = _page_rel(page.title, page.category)
         _resolve(rel)
         content = _write_hook(rel, page.title, page.category, page.content, page.tags, page.sources, page.summary)
         hooked.append(page.model_copy(update={"content": content}))
@@ -363,7 +394,7 @@ def write_pages(pages: list[PageWrite]) -> dict[str, Any]:
     # server still can; that one is unavoidable.)
     with _VAULT_WRITE_LOCK:
         for page in pages:
-            rel = f"{_category_slug(page.category)}/{_slug(page.title)}.md"
+            rel = _page_rel(page.title, page.category)
             target = _resolve(rel)
             if rel in seen:
                 raise HTTPException(400, f"two pages in this batch write {rel}")
@@ -511,7 +542,7 @@ _EDITS = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_worl
 #: (name, function, description, annotations, read-only?)
 _TOOLS = (
     ("memory_search", search, "Search the wiki. Returns ranked pages with summaries and a scope block; pass path_prefix (e.g. projects/acme) to search one folder.", _READS, True),
-    ("memory_read", read_page, "Read one wiki page as markdown, by vault-relative path.", _READS, True),
+    ("memory_read", read_page_with_backlinks, "Read one wiki page as markdown, by vault-relative path. `backlinks` lists the pages that link to it: read those next for wider context.", _READS, True),
     ("memory_write", write_page, "Write a wiki page. Use category '_raw' for a rough capture.", _OVERWRITES, False),
     ("memory_write_many", write_pages, "Write up to 50 pages in one call; all are checked first, so a bad one rejects the batch. Run memory_sync once after.", _OVERWRITES, False),
     ("memory_forget", forget_page, "Archive a wiki page (recoverable, not deleted) so it leaves search and the graph. Run memory_sync afterward.", _OVERWRITES, False),
@@ -550,8 +581,12 @@ _INSTRUCTIONS_READ = (
 _INSTRUCTIONS_WRITE = (
     _INSTRUCTIONS_READ
     + " Before writing, search for an existing page and update it rather than adding a duplicate. "
-    "When a session produces a reusable finding (a fix, a gotcha, a decision and why), save it with "
-    "memory_write using category '_raw', then call memory_sync once to refresh index.md and hot.md. "
+    "LAST STEP OF EVERY TASK, before your final reply: if it produced a decision, finished work, a "
+    "solved problem, a plan or research results, save it with memory_write using category '_raw' and a "
+    "specific title that ends in today's date, then call memory_sync once to refresh index.md and hot.md. "
+    "memory_write replaces the whole page: to change one, memory_read it, then write the same title and "
+    "category with the whole body (without the frontmatter block) as content, and its tags, sources and "
+    "summary as arguments. If the owner's own rules already say how to save to this wiki, follow those and do not save twice. "
     "Record stable facts about the owner with memory_profile (action set) only when they state them; "
     "track unfinished work with memory_todo. Never write secrets or credentials to memory."
 )
@@ -916,9 +951,12 @@ def status() -> dict[str, Any]:
         last_ingest = manifest.get("last_ingest")
         for container in _MANIFEST_CONTAINERS:
             for key, entry in _iter_entries(manifest.get(container)):
-                produced = [
-                    rel for field in _MANIFEST_PAGE_KEYS for rel in entry.get(field, [])
-                ]
+                produced: list[str] = []
+                for field in _MANIFEST_PAGE_KEYS:
+                    paths = entry.get(field)
+                    # Older manifests store counts where newer ones store paths.
+                    if isinstance(paths, list):
+                        produced.extend(rel for rel in paths if isinstance(rel, str) and rel)
                 sources.append({
                     "source_id": entry.get("source_id") or entry.get("session_id") or key or "",
                     "container": container,
@@ -940,8 +978,9 @@ def status() -> dict[str, Any]:
         "pages": len(pages),
         "categories": dict(sorted(categories.items())),
         "raw_count": _count_md("_raw"),
-        # Every top-level file the next ingest will see, not just markdown: a dropped PDF counts.
-        "raw_files": len(ui_tools.list_inbox(VAULT)),
+        # Every top-level file the next ingest will take, not just markdown: a dropped PDF counts,
+        # a page a reviewer rejected does not.
+        "raw_files": sum(not is_rejected(item["name"]) for item in ui_tools.list_inbox(VAULT)),
         "staging_count": _count_md("_staging"),
         "last_ingest": last_ingest,
         "sources": sources,
@@ -1017,7 +1056,6 @@ def graph() -> dict[str, Any]:
     from obsidian_wiki.link_provenance import link_provenance
     from obsidian_wiki.links import PageIndex
     from obsidian_wiki.lint import _parse_frontmatter_values
-    from obsidian_wiki.vault import split_frontmatter
 
     def title_of(rel: str) -> str:
         # ponytail: re-reads each page parse_vault_graph already read; fold titles
@@ -1129,6 +1167,7 @@ async def http_connect(request: Request) -> dict[str, Any]:
         "access": access,
         "oauth": OAUTH,
         "public_url": PUBLIC_URL,
+        "other_default": ui_tools.other_default_vault(VAULT),
         "tools": [{"name": t.name, "description": t.description or ""} for t in await server.list_tools()],
     }
 

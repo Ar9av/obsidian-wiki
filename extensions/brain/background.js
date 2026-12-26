@@ -13,7 +13,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       return;
     }
 
-    const dest = await captureDest();
+    const { dest } = await chrome.storage.local.get("dest");
     const rawDirectoryHandle = dest ? undefined : await loadRawHandle();
     if (!dest && (!rawDirectoryHandle || !(await hasWritePermission(rawDirectoryHandle)))) {
       await showNeedsPopup("Open Obsidian Wiki and choose vault/_raw first.");

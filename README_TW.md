@@ -45,6 +45,8 @@ obsidian-wiki setup --vault ~/brain
 
 這同時也會註冊兩個 session hook：每個新 session 一開始就知道你是誰、有哪些事還沒做完，結束時則會把值得留下的內容擷取起來。加上 `--no-hooks` 可以略過。
 
+setup 也會在這台電腦上各個 agent 的全域指示檔（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 等）加入一小段規則，讓它們不用你開口，就會先查 wiki，並把完成的工作、決定和修正存進去。加上 `--no-rules` 可以略過，之後也能執行 `obsidian-wiki rules remove` 移除。如果某個 agent 沒有這種檔案，就把 `obsidian-wiki rules show` 的輸出貼給它。
+
 使用 `uv` 或 `pipx`？`uv tool install obsidian-wiki` 與 `pipx install obsidian-wiki` 的效果相同。（不要用 `uvx`，原因見[安裝說明](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/installation.md#install-via-pip-uv-or-pipx-recommended)。）
 
 然後在你的 agent 裡打開任何專案，說 **「set up my wiki」**。
@@ -113,7 +115,7 @@ obsidian-wiki sessions-query "the auth bug with the weird retry loop"
 
 ## 看見它
 
-在 Obsidian 打開 vault，然後開啟 graph view（Cmd/Ctrl+P → 「Open graph view」）。說 **「color my graph」**，它就會依照 tag、category 或 visibility 為節點上色。
+在 Obsidian 打開 vault，然後開啟 graph view（Cmd/Ctrl+P，然後選「Open graph view」）。說 **「color my graph」**，它就會依照 tag、category 或 visibility 為節點上色。
 
 想先看看再動手？[`examples/demo-vault/`](https://github.com/Ar9av/obsidian-wiki/tree/main/examples/demo-vault) 是一個 18 頁的範例 vault，主題是打造可靠的 LLM agent，已經依資料夾上好顏色。Clone 這個 repo，在 Obsidian 選 *Open folder as vault*，再選那個資料夾即可。
 
@@ -157,14 +159,14 @@ obsidian-wiki ui                      # 開啟 http://127.0.0.1:3114/ui
 **把任何 agent 接上它。** 在側邊欄打開 **Connect an agent**：
 
 1. 選擇你的 agent（Claude Code、Codex、Cursor、Claude Desktop、Gemini CLI、VS Code、Windsurf 或任何 MCP client）並複製設定。stdio 不需要執行伺服器；HTTP 則連到託管的 vault。
-2. MCP 用戶端連線時會從伺服器收到使用說明。若用戶端忽略伺服器說明，再把記憶使用說明貼進 agent 的 `AGENTS.md` / `CLAUDE.md`，讓它在 session 開始時仍會去回顧，並把發現存回來。
+2. 讓它自動儲存。同一個分頁會給你 `obsidian-wiki setup` 指令（這台電腦上的 Claude Code、Codex 和 Gemini CLI），或一小段規則，貼進 agent 每個 session 都會載入的檔案（其他 agent，以及所有透過 HTTP 連線的 agent）。之後完成的工作不用你開口就會存起來。
 3. 驗證：請 agent 呼叫 `memory_recap`。
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/docs/images/ui-connect-dark.png"><img width="900" alt="obsidian-wiki 網頁檢視器：連接 agent" src="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/docs/images/ui-connect.png" /></picture>
 </p>
 
-更多 → **[Web viewer](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/deployment.md#web-viewer)**（英文）
+更多：**[Web viewer](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/deployment.md#web-viewer)**（英文）
 
 ## 用 Python 直接使用
 
@@ -180,7 +182,7 @@ memory.recap()                       # 在 session 開始時注入
 
 不需要 API key、不需要 embedding 模型、不需要向量資料庫、不需要連網——vault 就是磁碟上的 markdown，所以 agent 記住的每件事你都能讀、能 grep、能 diff。`user_id` 會隔離「關於某個人」的記憶，知識本身則仍然共享。
 
-更多 → **[Python API](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/python-api.md)**（英文）
+更多：**[Python API](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/python-api.md)**（英文）
 
 ## 它會跨 session 記住
 
@@ -188,7 +190,7 @@ memory.recap()                       # 在 session 開始時注入
 
 `index.md`、`log.md`、`hot.md`，以及 `_meta/` 底下的擁有者檔案與待辦索引，全都經由同一個 writer 寫入；它會取得 lock 並以 atomic 方式寫檔，所以平行執行的 agent 不會蓋掉彼此的更新。
 
-更多 → **[Memory Surface](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/memory.md)**
+更多：**[Memory Surface](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/memory.md)**
 
 ## 為什麼不是一個筆記資料夾就好
 
