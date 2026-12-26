@@ -44,7 +44,7 @@ def _page(vault: Path, name: str, *, title: str = "", summary: str = "",
     for lnk in (links or []):
         lines.append(f"[[{lnk}]]")
     p = vault / f"{name}.md"
-    p.write_text("\n".join(lines) + "\n")
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return p
 
 
