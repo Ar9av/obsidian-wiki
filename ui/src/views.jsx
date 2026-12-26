@@ -597,9 +597,9 @@ function SavingStep({ agent, info, transport }) {
         : <>Paste this rule into <Text as="span" fontWeight="medium">{save.where}</Text>. The agent then saves finished work without being asked.</>}</Text>
       <CodeBlock code={save.code} label={`${agent.label} saving ${save.kind}`} lang={save.lang} wrap />
       <Text fontSize="xs" color="muted" mt="2">{save.kind === 'command'
-        ? <>It uses this vault as your default. Undo the rule with <Code fontSize="xs">obsidian-wiki rules remove</Code>.</>
+        ? <>It uses this vault as your default. In a project whose <Code fontSize="xs">.env</Code> sets <Code fontSize="xs">OBSIDIAN_VAULT_PATH</Code>, work is saved to that vault instead. Undo the rule with <Code fontSize="xs">obsidian-wiki rules remove</Code>.</>
         : <>If the agent asks before using <Code fontSize="xs">memory_write</Code> or <Code fontSize="xs">memory_sync</Code>, choose to always allow them, or it cannot save on its own.</>}</Text>
-      {save.setupWins && <Text fontSize="xs" color="muted" mt="2">If that file already has the rules from <Code fontSize="xs">obsidian-wiki setup</Code>, they win and work goes to that computer's default vault. To save here instead, first run <Code fontSize="xs">obsidian-wiki rules remove</Code> there; it removes them from every agent on that computer.</Text>}
+      {save.setupWins && <Text fontSize="xs" color="muted" mt="2">If that file already has the rules from <Code fontSize="xs">obsidian-wiki setup</Code>, they win and work goes to that computer's default vault, or the one a project's <Code fontSize="xs">.env</Code> names. To save here instead, first run <Code fontSize="xs">obsidian-wiki rules remove</Code> there; it removes them from every agent on that computer.</Text>}
     </>
   )
 }

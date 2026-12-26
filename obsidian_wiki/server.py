@@ -45,7 +45,7 @@ from obsidian_wiki.lint import lint_vault
 from obsidian_wiki.page_names import page_path, page_stem
 from obsidian_wiki import sync as vault_sync
 from obsidian_wiki.sync import _git
-from obsidian_wiki.vault import iter_md, iter_md_under, okignore_patterns, okignored
+from obsidian_wiki.vault import iter_md, iter_md_under, okignore_patterns, okignored, split_frontmatter
 
 VAULT = Path(os.environ.get("OBSIDIAN_VAULT_PATH", "/vault")).expanduser()
 API_KEY = os.environ.get("WIKI_API_KEY", "")
@@ -240,15 +240,33 @@ def write_page(
                                   tags=tags, sources=sources, summary=summary, upsert=upsert)
 
 
+#: The frontmatter memory_write sets itself; every other key on a page is someone else's.
+_WRITTEN_KEYS = {"title", "category", "tags", "sources", "summary", "created", "updated"}
+
+
+def _other_frontmatter(text: str) -> list[str]:
+    """The lines of the fields memory_write does not set (lifecycle, aliases, ...), as they stand."""
+    kept, keep = [], False
+    for line in split_frontmatter(text)[0].splitlines():
+        key = re.match(r"([^\s#:-][^:]*):(?:\s|$)", line)
+        if key:  # anything else continues the field above it
+            keep = key.group(1).strip().strip("\"'") not in _WRITTEN_KEYS
+        if keep:
+            kept.append(line)
+    return kept
+
+
 def _write_page_locked(rel, target, title, category, content, *, tags, sources, summary, upsert):
     if target.exists() and not upsert:
         raise HTTPException(409, f"page already exists: {rel}")
     today = clock.today(clock.wiki_timezone(VAULT))
-    created = today
+    created, others = today, []
     if target.exists():
-        # Preserve the original created: date across updates.
-        match = re.search(r"^created:\s*(\S+)", target.read_text(encoding="utf-8"), re.MULTILINE)
+        # Preserve the original created: date, and fields this call cannot carry, across updates.
+        old = target.read_text(encoding="utf-8")
+        match = re.search(r"^created:\s*(\S+)", old, re.MULTILINE)
         created = match.group(1) if match else today
+        others = _other_frontmatter(old)
     front = "\n".join(
         [
             "---",
@@ -259,6 +277,7 @@ def _write_page_locked(rel, target, title, category, content, *, tags, sources, 
             _folded("summary", summary) if summary else "summary:",
             f"created: {created}",
             f"updated: {today}",
+            *others,
             "---",
             "",
             "",
@@ -1037,7 +1056,6 @@ def graph() -> dict[str, Any]:
     from obsidian_wiki.link_provenance import link_provenance
     from obsidian_wiki.links import PageIndex
     from obsidian_wiki.lint import _parse_frontmatter_values
-    from obsidian_wiki.vault import split_frontmatter
 
     def title_of(rel: str) -> str:
         # ponytail: re-reads each page parse_vault_graph already read; fold titles

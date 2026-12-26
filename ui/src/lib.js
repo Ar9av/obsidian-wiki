@@ -228,8 +228,11 @@ const RULE_FILE = {
   windsurf: '~/.devin/global_rules.md (on older versions, the global rules in Cascade\'s Customizations)',
   other: 'the instructions file your agent loads every session (often AGENTS.md), or its system prompt',
 }
-// The listed agents whose global instructions `setup` writes (agent_rules.TARGETS).
+// The listed agents that `setup` gives both the skills and the rules (agent_rules.TARGETS
+// also covers agents this page has no tab for).
 const SETUP_AGENTS = ['claude-code', 'codex', 'gemini']
+// Agents whose RULE_FILE `setup` may already have written to. VS Code shares Copilot CLI's file.
+const SETUP_FILES = [...SETUP_AGENTS, 'vscode']
 
 // How one agent gets automatic saving: the installer on this machine, else the rule to paste.
 // `setup` saves to the machine's default vault, so it only fits when that is this vault
@@ -238,5 +241,5 @@ export function savingSetup(id, { python, vault, otherDefault = '' }, transport 
   if (transport === 'stdio' && !otherDefault && SETUP_AGENTS.includes(id)) {
     return { kind: 'command', lang: 'bash', code: `${shq(python)} -m obsidian_wiki setup --vault ${shq(vault)}` }
   }
-  return { kind: 'rule', lang: 'markdown', where: RULE_FILE[id], code: AGENT_INSTRUCTIONS, setupWins: SETUP_AGENTS.includes(id) }
+  return { kind: 'rule', lang: 'markdown', where: RULE_FILE[id], code: AGENT_INSTRUCTIONS, setupWins: SETUP_FILES.includes(id) }
 }

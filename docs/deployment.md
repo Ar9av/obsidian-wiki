@@ -216,7 +216,7 @@ Each agent's tab also sets up automatic saving, so finished work reaches the vau
 - **Claude Code, Codex and Gemini CLI on this machine** get the `obsidian-wiki setup` command, which installs the wiki skills, the [agent rules](cli.md#agent-rules) and, for Claude Code, the session hooks.
 - **Every other agent, and every agent connected over HTTP**, gets a short rule to paste into the file it loads each session; the tab names the file. The rule uses only the MCP tools and makes saving the last step of each task. The agent writes to `_raw/`, and the next `wiki-ingest` turns those notes into pages.
 
-`setup` makes agents save to your default vault. If the viewer has another vault open, the page shows the rule for every agent instead. Use the command or the rule for an agent, not both: where the `setup` rules are already present they win, and work goes to the default vault. `obsidian-wiki rules remove` takes them out of every agent on that computer.
+`setup` makes agents save to your default vault, except in a project whose `.env` sets `OBSIDIAN_VAULT_PATH`: there they save to that vault. If the viewer has another vault open, the page shows the rule for every agent instead. Use the command or the rule for an agent, not both: where the `setup` rules are already present they win, and work goes to the vault they pick. `obsidian-wiki rules remove` takes them out of every agent on that computer.
 
 ### Working from the viewer
 

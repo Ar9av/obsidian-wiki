@@ -72,6 +72,19 @@ def test_created_date_survives_an_update(client, tmp_path):
     assert (tmp_path / first["path"]).read_text().endswith("two\n")
 
 
+def test_update_keeps_the_frontmatter_it_does_not_set(client, tmp_path):
+    body = {"title": "Raft", "category": "concepts", "content": "old", "tags": ["a"], "summary": "s"}
+    page = tmp_path / client.post("/v1/pages", json=body).json()["path"]
+    extra = 'lifecycle: verified\nbase_confidence: 0.8\naliases:\n- Raft: the paper\n  - "x"\nnote: >-\n  tags: not a field\n'
+    page.write_text(page.read_text(encoding="utf-8").replace("\n---\n", f"\n{extra}---\n", 1), encoding="utf-8")
+    for _ in range(2):  # a second update must not pile up copies
+        client.post("/v1/pages", json={**body, "content": "new", "tags": ["b"], "summary": "t"})
+    front, text = page.read_text(encoding="utf-8").split("\n---\n", 1)
+    assert front.endswith("\n" + extra.rstrip()) and text.strip() == "new"
+    assert front.count("lifecycle:") == front.count("\ntags: [") == front.count("\nsummary:") == 1
+    assert "tags: [b]" in front
+
+
 def test_upsert_false_conflicts(client):
     body = {"title": "Paxos", "category": "concepts", "content": "x", "upsert": False}
     assert client.post("/v1/pages", json=body).status_code == 200

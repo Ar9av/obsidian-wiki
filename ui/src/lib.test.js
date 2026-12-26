@@ -110,6 +110,8 @@ test('every listed agent gets the setup command or the saving rule, never neithe
   assert.ok(Object.values(kinds('http')).every((k) => k === 'rule'))
   // setup saves to the default vault, so it is not offered while viewing another one.
   assert.ok(Object.values(kinds('stdio', { otherDefault: '/work' })).every((k) => k === 'rule'))
+  // The note about rules `setup` already wrote shows for each file it manages, Copilot's included.
+  assert.deepEqual(connectSnippets(env, 'http').map((s) => s.id).filter((id) => savingSetup(id, env, 'http').setupWins), ['claude-code', 'codex', 'gemini', 'vscode'])
   assert.match(AGENT_INSTRUCTIONS, /LAST STEP OF EVERY TASK, before your final reply/)
 })
 
