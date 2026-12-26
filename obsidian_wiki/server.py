@@ -45,7 +45,7 @@ from obsidian_wiki.lint import lint_vault
 from obsidian_wiki.page_names import page_path, page_stem
 from obsidian_wiki import sync as vault_sync
 from obsidian_wiki.sync import _git
-from obsidian_wiki.vault import iter_md, iter_md_under, okignore_patterns, okignored
+from obsidian_wiki.vault import iter_md, iter_md_under, okignore_patterns, okignored, split_frontmatter
 
 VAULT = Path(os.environ.get("OBSIDIAN_VAULT_PATH", "/vault")).expanduser()
 API_KEY = os.environ.get("WIKI_API_KEY", "")
@@ -240,15 +240,33 @@ def write_page(
                                   tags=tags, sources=sources, summary=summary, upsert=upsert)
 
 
+#: The frontmatter memory_write sets itself; every other key on a page is someone else's.
+_WRITTEN_KEYS = {"title", "category", "tags", "sources", "summary", "created", "updated"}
+
+
+def _other_frontmatter(text: str) -> list[str]:
+    """The lines of the fields memory_write does not set (lifecycle, aliases, ...), as they stand."""
+    kept, keep = [], False
+    for line in split_frontmatter(text)[0].splitlines():
+        key = re.match(r"([^\s#:-][^:]*):(?:\s|$)", line)
+        if key:  # anything else continues the field above it
+            keep = key.group(1).strip().strip("\"'") not in _WRITTEN_KEYS
+        if keep:
+            kept.append(line)
+    return kept
+
+
 def _write_page_locked(rel, target, title, category, content, *, tags, sources, summary, upsert):
     if target.exists() and not upsert:
         raise HTTPException(409, f"page already exists: {rel}")
     today = clock.today(clock.wiki_timezone(VAULT))
-    created = today
+    created, others = today, []
     if target.exists():
-        # Preserve the original created: date across updates.
-        match = re.search(r"^created:\s*(\S+)", target.read_text(encoding="utf-8"), re.MULTILINE)
+        # Preserve the original created: date, and fields this call cannot carry, across updates.
+        old = target.read_text(encoding="utf-8")
+        match = re.search(r"^created:\s*(\S+)", old, re.MULTILINE)
         created = match.group(1) if match else today
+        others = _other_frontmatter(old)
     front = "\n".join(
         [
             "---",
@@ -259,6 +277,7 @@ def _write_page_locked(rel, target, title, category, content, *, tags, sources, 
             _folded("summary", summary) if summary else "summary:",
             f"created: {created}",
             f"updated: {today}",
+            *others,
             "---",
             "",
             "",
@@ -562,8 +581,12 @@ _INSTRUCTIONS_READ = (
 _INSTRUCTIONS_WRITE = (
     _INSTRUCTIONS_READ
     + " Before writing, search for an existing page and update it rather than adding a duplicate. "
-    "When a session produces a reusable finding (a fix, a gotcha, a decision and why), save it with "
-    "memory_write using category '_raw', then call memory_sync once to refresh index.md and hot.md. "
+    "LAST STEP OF EVERY TASK, before your final reply: if it produced a decision, finished work, a "
+    "solved problem, a plan or research results, save it with memory_write using category '_raw' and a "
+    "specific title that ends in today's date, then call memory_sync once to refresh index.md and hot.md. "
+    "memory_write replaces the whole page: to change one, memory_read it, then write the same title and "
+    "category with the whole body (without the frontmatter block) as content, and its tags, sources and "
+    "summary as arguments. If the owner's own rules already say how to save to this wiki, follow those and do not save twice. "
     "Record stable facts about the owner with memory_profile (action set) only when they state them; "
     "track unfinished work with memory_todo. Never write secrets or credentials to memory."
 )
@@ -1033,7 +1056,6 @@ def graph() -> dict[str, Any]:
     from obsidian_wiki.link_provenance import link_provenance
     from obsidian_wiki.links import PageIndex
     from obsidian_wiki.lint import _parse_frontmatter_values
-    from obsidian_wiki.vault import split_frontmatter
 
     def title_of(rel: str) -> str:
         # ponytail: re-reads each page parse_vault_graph already read; fold titles
@@ -1145,6 +1167,7 @@ async def http_connect(request: Request) -> dict[str, Any]:
         "access": access,
         "oauth": OAUTH,
         "public_url": PUBLIC_URL,
+        "other_default": ui_tools.other_default_vault(VAULT),
         "tools": [{"name": t.name, "description": t.description or ""} for t in await server.list_tools()],
     }
 
