@@ -157,3 +157,15 @@ def test_pi_gets_one_skill_tree_and_old_copies_are_cleaned(tmp_path: Path, monke
     assert not (pi / "alpha").exists() and not (pi / "gamma").exists()
     assert (pi / "beta" / "SKILL.md").read_text(encoding="utf-8") == "user edited\n"
     assert (pi / "mine" / "SKILL.md").is_file()
+
+
+def test_folders_without_a_skill_file_are_not_installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source_root = tmp_path / "bundled-skills"
+    (source_root / "real-skill").mkdir(parents=True)
+    (source_root / "real-skill" / "SKILL.md").write_text("---\nname: real-skill\n---\n", encoding="utf-8")
+    (source_root / ".prismor").mkdir()
+    monkeypatch.setattr(cli, "skills_dir", lambda: source_root)
+
+    assert cli.list_skills() == ["real-skill"]
+    assert cli.install_skills(tmp_path / "target", "test", mode="copy") == 1
+    assert [p.name for p in (tmp_path / "target").iterdir()] == ["real-skill"]

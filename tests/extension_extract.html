@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Extension capture check</title>
+<!-- Open in Chrome: the page reports PASS, or the checks that failed. Covers extractPage() in extensions/brain/shared.js. -->
+<nav>site nav</nav>
+<main>
+                <div>
+                    <span>r/Example</span>
+                        <span>• 15h ago</span>
+                </div>
+  <p>First paragraph.</p><p>Second<br>line.</p><ul><li><p>Scoped keys.</p></li><li>Least power.</li></ul>
+  <shreddit-ad-post><p>Buy this ad</p></shreddit-ad-post>
+  <shreddit-comment><div>commenter</div><div>A reply.</div></shreddit-comment>
+  <pre>if x:
+    y()
+-   z</pre>
+  <table><tr><td>a</td><td>b</td></tr></table>
+</main>
+<pre id="out"></pre>
+<script src="../extensions/brain/shared.js"></script>
+<script>
+  const { text, truncated } = extractPage();
+  const checks = {
+    "no accidental code block": !/^ {4}(?!y\(\))/m.test(text),
+    "paragraphs stay apart": text.includes("First paragraph.\n\nSecond\nline."),
+    "bullets kept": text.includes("- Scoped keys.") && text.includes("- Least power."),
+    "ad dropped, comment kept": !text.includes("Buy this ad") && text.includes("commenter\n\nA reply."),
+    "code keeps its indentation": text.includes("```\nif x:\n    y()\n-   z\n```"),
+    "cells stay apart": text.includes("a b"),
+    "nav dropped": !text.includes("site nav"),
+    "not truncated": truncated === false,
+  };
+  const failed = Object.keys(checks).filter((name) => !checks[name]);
+  document.querySelector("#out").textContent = (failed.length ? "FAIL: " + failed.join(", ") : "PASS") + "\n\n" + text;
+</script>

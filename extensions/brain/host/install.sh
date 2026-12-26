@@ -22,6 +22,7 @@ HOST_NAME="com.obsidian_wiki.brain_fill"
 # manifest.json. A Web Store listing is assigned a different one, so allow
 # it to be passed in:  install.sh <extension-id>
 EXT_ID="${1:-$(cat "$HOST_SRC_DIR/extension_id.txt")}"
+STORE_ID="jnplgcicfnefapimkaobgfcebmebmegh"  # Chrome Web Store listing
 
 STAGE_DIR="$HOME/.obsidian-wiki/brain-fill"
 LIB_DIR="$STAGE_DIR/lib"
@@ -104,7 +105,8 @@ MANIFEST="$(cat <<EOF
   "path": "$LAUNCHER",
   "type": "stdio",
   "allowed_origins": [
-    "chrome-extension://$EXT_ID/"
+    "chrome-extension://$EXT_ID/",
+    "chrome-extension://$STORE_ID/"
   ]
 }
 EOF

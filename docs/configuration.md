@@ -294,6 +294,8 @@ To find your configured `_raw` folder from a clone of this repo:
 awk -F= '/^OBSIDIAN_VAULT_PATH=/{print $2 "/_raw"; exit}' "$(git rev-parse --show-toplevel)/.env"
 ```
 
+Form filling reads `OBSIDIAN_OWNER_NAME` from `~/.obsidian-wiki/config` (or the environment) to know whose email and links are "yours". See [Browser Extension](browser-extension.md#tell-fill-who-you-are).
+
 ## Syncing your vault to GitHub
 
 Your vault is a directory of plain markdown files — push it to a private GitHub repo and you get version history, backup, and cross-device sync for free. `obsidian-wiki setup` and `setup.sh` both offer to configure this during install; they share one implementation (`obsidian_wiki/sync.py`), so pip and source installs get an identical flow.
@@ -346,23 +348,25 @@ git remote add origin https://github.com/you/my-wiki.git
 
 ### Syncing with the hosted workspace (optional)
 
-The hosted workspace at [obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) can be the hub instead of a Git remote: your computers, agents over MCP and the browser all edit one vault. Its sync script (`obsidian-wiki-sync.py`, downloaded from **Sync & API keys** in the workspace) syncs a local vault, an `@name` vault or a Git URL with it. A computer gets in one of two ways:
+The hosted workspace at [obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) can be the hub instead of a Git remote: your computers, agents over MCP and the browser all edit one vault. Its sync script (`obsidian-wiki-sync.py`, downloaded from **Sync & API keys** in the workspace) syncs a local vault, an `@name` vault or a Git URL with it.
+
+The workspace has one kind of credential, an **API key** (`ows_…`), created under **Sync & API keys**. The same key works for the sync script, for agents over MCP or plain HTTP, and for GitHub Actions. Each key has its own access (read only, or read and write) and can be limited to some notes and folders; revoke it on its own. A computer gets its key one of two ways:
 
 | Way | Use it for | How |
 |---|---|---|
-| Sign-in code | Your own laptop or desktop | `python3 obsidian-wiki-sync.py --login` opens the workspace; choose what the computer may reach and type the 8-character code. It works once and expires in 3 minutes. |
-| Access token (API key) | Servers, CI, scripts | Create it under **Sync & API keys**. It is shown once and lasts until you revoke it. |
+| Browser sign-in | Your own laptop or desktop | `python3 obsidian-wiki-sync.py --login` opens the workspace; choose what the computer may reach and type the 8-character code. The code hands it its own API key, works once and expires in 3 minutes. |
+| Copied key | Servers, CI, scripts | Select **Create an API key**. It is shown once and lasts until you revoke it. |
 
-The script reads these keys from the environment first, then from the global obsidian-wiki config (`~/.config/obsidian-wiki/config`, or `~/.obsidian-wiki/config` on older installs), so an open-source setup can keep them next to `OBSIDIAN_VAULT_PATH`:
+The script reads these settings from the environment first, then from the global obsidian-wiki config (`~/.config/obsidian-wiki/config`, or `~/.obsidian-wiki/config` on older installs), so an open-source setup can keep them next to `OBSIDIAN_VAULT_PATH`:
 
 | Key | Purpose |
 |---|---|
-| `OBSIDIAN_WIKI_SYNC_TOKEN` | An access token (`ows_…`). Skips sign-in entirely. |
+| `OBSIDIAN_WIKI_SYNC_TOKEN` | An API key (`ows_…`). Skips sign-in entirely. |
 | `OBSIDIAN_WIKI_ORIGIN` | Workspace address; defaults to `https://obsidian-wiki.prismor.dev`. |
 
-**Letting an agent do it.** **Copy instructions for agents** in the workspace gives a prompt for Claude Code, Codex or Cursor. The agent downloads the script, signs in, previews and syncs after you confirm. Give it a sign-in code in the chat (it is single use and expires in 3 minutes) and it runs `obsidian-wiki-sync.py --code XXXX-XXXX`. Never paste an access token into a chat: put it in the environment or the config file yourself. `--code` refuses tokens so they stay out of shell history.
+**Letting an agent do it.** **Copy instructions for agents** in the workspace gives a prompt that works for any agent. An agent on that computer (Claude Code, Codex, Cursor) downloads the script, asks you for a one-time code (safe to paste in the chat: single use, 3 minutes), runs `obsidian-wiki-sync.py --code XXXX-XXXX`, previews and syncs after you confirm. An assistant that can't run commands there, such as one in a chat app, uses the API with an API key instead; give it the key through its own secure credential link rather than the chat. `--code` refuses keys so they stay out of shell history.
 
-Each computer can be limited to download-only, or to some notes and folders; change that later on the Sync page. Full guide: [Open your wiki in Obsidian](https://obsidian-wiki.prismor.dev/docs/obsidian).
+Full guides: [Open your wiki in Obsidian](https://obsidian-wiki.prismor.dev/docs/obsidian) and [Connect an agent](https://obsidian-wiki.prismor.dev/docs/agents).
 
 ## Visibility tags (optional)
 

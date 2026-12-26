@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Badge, Box, Button, Card, CardBody, CardHeader, Code, Divider, Flex, HStack, Heading, Input, Link, SimpleGrid, Skeleton,
+  Badge, Box, Button, Card, CardBody, CardHeader, Checkbox, Code, Divider, Flex, HStack, Heading, Input, Link, SimpleGrid, Skeleton,
   Stack, Stat, StatHelpText, StatLabel, StatNumber, Tab, TabList, TabPanel, TabPanels, Table, TableContainer, Tabs, Tag, Tbody, Td, Text, Th, Thead, Tr, Wrap,
-  useBreakpointValue, useClipboard,
+  useBreakpointValue, useClipboard, useToast,
   useColorModeValue, useToken,
 } from '@chakra-ui/react'
 import { EmptyState, Property, PropertyList } from '@saas-ui/react'
@@ -77,7 +77,7 @@ export function DataTable({ head, rows, empty = 'Nothing to show.' }) {
   return (
     <TableContainer>
       <Table size="sm">
-        <Thead><Tr>{head.map((h) => <Th key={h}>{h}</Th>)}</Tr></Thead>
+        <Thead><Tr>{head.map((h, i) => <Th key={i}>{h}</Th>)}</Tr></Thead>
         <Tbody>{rows.map((r, i) => <Tr key={i}>{r.map((c, j) => <Td key={j} whiteSpace="normal">{c}</Td>)}</Tr>)}</Tbody>
       </Table>
     </TableContainer>
@@ -519,20 +519,62 @@ export function HealthView() {
 }
 
 export function StagingView() {
-  const st = useFetch('/v1/staging')
+  const [tick, setTick] = useState(0)
+  const st = useFetch('/v1/staging', [tick])
+  const { reload } = useVault()
+  const toast = useToast()
+  const [picked, setPicked] = useState(new Set())
+  const [busy, setBusy] = useState(false)
+  const items = st.data?.items ?? []
+  const chosen = items.filter((it) => picked.has(it.staged_path))
+  const toggle = (path, on) => setPicked((p) => { const n = new Set(p); on ? n.add(path) : n.delete(path); return n })
+  // Pinned to the revisions this listing showed, so a page changed since is refused rather than clobbered.
+  const decide = async (action, list) => {
+    setBusy(true)
+    const failed = []
+    for (const it of list) {
+      await api.post(`/v1/staging/${action}`, { staged_path: it.staged_path, staged_revision: it.staged_revision, live_revision: it.live_revision })
+        .catch((e) => failed.push(`${it.live_path}: ${e.message}`))
+    }
+    const done = list.length - failed.length
+    if (done) toast({ status: 'success', title: action === 'promote' ? `Promoted ${done}` : `Sent ${done} back to _raw/`, description: action === 'discard' ? 'Saved there as rejected-*.md; remove them from the Inbox if you don\'t want them.' : undefined })
+    if (failed.length) toast({ status: 'error', title: `${failed.length} not ${action === 'promote' ? 'promoted' : 'discarded'}`, description: failed.join('\n'), duration: 9000 })
+    setPicked(new Set()); setBusy(false); setTick((t) => t + 1); reload()
+  }
   return (
     <>
-      <Header title="Staging" description="Agent writes waiting for review. Promote or discard with /wiki-stage-commit." />
+      <Header title="Staging" description="Agent writes waiting for review. Promote a page to go live, or discard it back to _raw/. Patches need /wiki-stage-commit to merge." />
       <Body>
         {st.error ? <ErrorState message={st.error} /> : !st.data ? <Loading /> : !st.data.count
           ? <EmptyState title="Nothing staged" description="Skills that stage writes (wiki-playbook-review, staged ingests) park them in _staging/ for you to approve." py="12" />
-          : <Stack spacing="3">{st.data.items.map((it) => (
-            <Section key={it.staged_path} title={<HStack><Badge>{it.kind}</Badge><span>{it.live_path}</span></HStack>}>
-              <Box as="pre" fontSize="xs" overflowX="auto" maxH="96">{(it.diff || '(identical)').split('\n').map((l, i) => (
-                <Box key={i} color={l.startsWith('+') ? 'green.500' : l.startsWith('-') ? 'red.400' : undefined}>{l || ' '}</Box>
-              ))}</Box>
-            </Section>
-          ))}</Stack>}
+          : <Stack spacing="3">
+            <HStack spacing="3" wrap="wrap">
+              <Checkbox isChecked={chosen.length === items.length} isIndeterminate={chosen.length > 0 && chosen.length < items.length}
+                onChange={(e) => setPicked(new Set(e.target.checked ? items.map((it) => it.staged_path) : []))}>
+                <Text fontSize="sm">{chosen.length ? `${chosen.length} selected` : 'Select all'}</Text>
+              </Checkbox>
+              {chosen.length > 0 && <>
+                <Button size="sm" colorScheme="purple" isLoading={busy} isDisabled={chosen.every((it) => it.kind === 'patch')}
+                  onClick={() => decide('promote', chosen.filter((it) => it.kind !== 'patch'))}>Promote {chosen.filter((it) => it.kind !== 'patch').length}</Button>
+                <Button size="sm" variant="outline" colorScheme="red" isLoading={busy}
+                  onClick={() => window.confirm(`Discard ${chosen.length} staged file${chosen.length > 1 ? 's' : ''} back to _raw/?`) && decide('discard', chosen)}>Discard {chosen.length}</Button>
+              </>}
+            </HStack>
+            {items.map((it) => (
+              <Section key={it.staged_path} title={<HStack>
+                <Checkbox isChecked={picked.has(it.staged_path)} onChange={(e) => toggle(it.staged_path, e.target.checked)} aria-label={`Select ${it.live_path}`} />
+                <Badge>{it.kind}</Badge><span>{it.live_path}</span>
+                <Box flex="1" />
+                <Button size="xs" textTransform="none" colorScheme="purple" variant="outline" isDisabled={busy || it.kind === 'patch'} title={it.kind === 'patch' ? 'Merge patches with /wiki-stage-commit' : undefined}
+                  onClick={() => decide('promote', [it])}>Promote</Button>
+                <Button size="xs" textTransform="none" variant="ghost" colorScheme="red" isDisabled={busy} onClick={() => decide('discard', [it])}>Discard</Button>
+              </HStack>}>
+                <Box as="pre" fontSize="xs" overflowX="auto" maxH="96">{(it.diff || '(identical)').split('\n').map((l, i) => (
+                  <Box key={i} color={l.startsWith('+') ? 'green.500' : l.startsWith('-') ? 'red.400' : undefined}>{l || ' '}</Box>
+                ))}</Box>
+              </Section>
+            ))}
+          </Stack>}
       </Body>
     </>
   )

@@ -1020,3 +1020,18 @@ def test_a_bare_word_after_the_verb_is_a_clear_error(vault: Path) -> None:
     assert result.returncode == 1
     assert "expected key=value" in result.stderr
     assert "INGEST" in result.stderr  # says which verb it already has
+
+
+def test_todo_writes_keep_created_and_give_each_thread_its_own_id(tmp_path):
+    from obsidian_wiki import memory
+
+    memory.add_todo(tmp_path, "one")
+    path = memory.todos_path(tmp_path)
+    text = re.sub(r"^created: .*$", "created: 2026-01-02", path.read_text(encoding="utf-8"), flags=re.M)
+    row = next(line for line in text.splitlines() if line.startswith("| t1 |"))
+    # What two machines leave behind: t1 twice as is, and t1 again for a different thread.
+    path.write_text(text + row + "\n" + row.replace("| one |", "| other |") + "\n", encoding="utf-8")
+    assert [(t.id, t.text) for t in memory.load_todos(tmp_path)] == [("t1", "one"), ("t2", "other")]
+    memory.set_todo_status(tmp_path, "t1", "done")
+    assert {t.text: t.status for t in memory.load_todos(tmp_path)} == {"one": "done", "other": "open"}
+    assert "created: 2026-01-02\n" in path.read_text(encoding="utf-8")

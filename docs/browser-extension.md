@@ -12,7 +12,50 @@ messaging host, because no reasoning model can run inside a browser extension.
 
 ---
 
+## Step by step
+
+1. **Add it.** Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/brain-vault-capture/jnplgcicfnefapimkaobgfcebmebmegh) and pin it from the
+   puzzle-piece menu.
+
+   <img src="images/chrome-step-open.png" width="720" alt="Chrome toolbar with the extension icon highlighted">
+
+2. **Sign in (optional).** Open the extension, press **Get code** and allow access
+   when Chrome asks. On the page that opens, tick your vaults and press
+   **Grant access and show code**. Open the extension again, paste the code and
+   press **Sign in**.
+
+   <img src="images/chrome-step-code.png" width="720" alt="Popup open in Chrome with Get code highlighted">
+
+   <img src="images/chrome-step-signin.png" width="720" alt="Popup with a code pasted next to Sign in">
+
+3. **No account?** Press **Choose vault/_raw** and pick that folder in your
+   vault. Signed in, captures always go to the hosted wiki and the local
+   folder is not used.
+
+   <img src="images/chrome-step-folder.png" width="720" alt="Popup with Local _raw folder and Choose vault/_raw highlighted">
+
+4. **Save a page.** Choose a destination, add a note if you like and press
+   **Capture current page**. Or right-click a page or selection and choose
+   **Save page to Obsidian Wiki** / **Save selection to Obsidian Wiki**.
+
+   <img src="images/chrome-step-capture.png" width="720" alt="Popup with Capture current page highlighted">
+
+   <img src="images/chrome-step-saved.png" width="720" alt="Popup showing the saved file name">
+
+   <img src="images/chrome-step-menu.png" width="720" alt="Right-click menu with Save page to Obsidian Wiki">
+
+5. **Turn captures into notes.** Ask your agent to
+   `/wiki-ingest promote my raw pages`.
+6. **Fill a form (optional).** Needs the [local helper](#install). Open the
+   **Fill form** tab, pick a vault and engine and press **Fill from wiki**.
+
+   <img src="images/chrome-step-fill.png" width="720" alt="The Fill form tab open in Chrome">
+
+---
+
 ## Install
+
+From the [Chrome Web Store](https://chromewebstore.google.com/detail/brain-vault-capture/jnplgcicfnefapimkaobgfcebmebmegh), or unpacked from this repository:
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. **Load unpacked** → select `extensions/brain`.
@@ -36,8 +79,9 @@ then fully quit Chrome (⌘Q — closing the window is not enough) and reopen it
 it reads the new host manifest.
 
 The extension carries a fixed public `key`, so its unpacked ID is stable and the
-host can be registered before the extension has ever been loaded. A Web Store
-listing gets a different ID; pass it in with `install.sh <extension-id>`.
+host can be registered before the extension has ever been loaded. The installer
+also allows the Web Store listing's ID; for any other build, pass its ID with
+`install.sh <extension-id>`.
 
 ---
 
@@ -52,7 +96,9 @@ awk -F= '/^OBSIDIAN_VAULT_PATH=/{print $2 "/_raw"; exit}' "$(git rev-parse --sho
 Then **Capture current page**, or right-click a page or selection and use the
 context menu. Each capture is written as `YYYY-MM-DD-page-title.md` with YAML
 frontmatter (title, source URL, timestamps), your optional note, any selected
-text, and the readable page text capped at 140,000 characters.
+text, and the readable page text capped at 140,000 characters. The popup then
+says which vault or folder it saved to and how many characters it kept; a capture
+to the hosted wiki also gets an **Open note** link.
 
 Captures are staged, not finished pages. Promote them with:
 
@@ -60,19 +106,34 @@ Captures are staged, not finished pages. Promote them with:
 /wiki-ingest promote my raw pages
 ```
 
+### Saving to the hosted wiki (optional)
+
+Signing in lets captures go to a vault on
+[obsidian-wiki.prismor.dev](https://obsidian-wiki.prismor.dev) instead of a
+local folder. In the popup press **Get code**, choose the vaults on the page that
+opens, then reopen the popup and paste the code (it lasts 3 minutes). While you
+are signed in every capture goes to the hosted wiki, never the local folder; with
+more than one vault, pick it under **Save to**. The context menu uses the same
+choice. Sign out to capture locally again.
+
+The token is stored in this browser profile and can read and write the vaults you
+ticked, like the sync script's. **Sign out** forgets it; revoke the device on the
+wiki's Sync page to cut its access. Fill form still answers from local vaults.
+
 ---
 
 ## Fill form
 
 Open a form, switch to the **Fill form** tab, pick a vault and an engine, click
-**Fill from brain**.
+**Fill from wiki**.
 
 ```
 content script          popup + native host        native host (python)
 ──────────────────      ───────────────────        ─────────────────────────────
 extract form schema  →  sendNativeMessage       →  1. obsidian-wiki context-pack --json
-(label, type,                                         deterministic, no LLM
- options, maxLength)                               2. claude -p / codex exec
+(label, type,                                         + a whole-vault contact scan
+ options, maxLength)                                  deterministic, no LLM
+                                                   2. claude -p / codex exec
                                                       subscription-billed
 apply values         ←  {fills:[…]}             ←  3. validated {id, value,
 + outline each field                                  confidence, source}
@@ -83,6 +144,19 @@ plain ranking over the vault, the same machinery `wiki-context-pack` uses. The
 model is handed the pages and does one narrow job: map facts onto fields. That
 keeps each fill to a single CLI invocation and means the model never gets to
 decide what "searching your vault" means.
+
+When the form asks for an email, phone or profile link, the host also scans
+every page line by line for those values. An address usually sits one line
+deep in a page about something else, such as a mailbox ingest's `sources:` or a
+meeting note, where page ranking never reaches it. Each value goes to the model
+with the lines it appears on, and lines that name you rank first.
+
+The model runs with no tools, no MCP servers and none of your Claude Code
+settings or hooks, from a temporary directory. It only reads the prompt.
+
+Radio groups are filled as one question each, including Google Forms' ARIA
+radios. Forms inside iframes, Google Forms checkboxes and custom dropdowns are
+not read.
 
 Filled fields are outlined green (confidence ≥ 0.7) or red (below it, worth
 re-reading) and carry a tooltip naming their source page. The popup lists every
@@ -121,7 +195,10 @@ folder you picked with the folder picker.
 
 - Anything the retrieved pages do not support — omitted, never guessed.
 - Personal identity fields (name, email, phone, address, ID numbers) unless the
-  vault explicitly contains that exact value.
+  vault explicitly contains that exact value. An email, phone or link that does
+  not appear verbatim in the text the model was shown is dropped by the host.
+- Your own email or links when Fill does not know who you are. See
+  [Tell Fill who you are](#tell-fill-who-you-are).
 - Passwords and file inputs, which are never read into the schema at all.
 - Any value that fails validation against the real form — an option absent from
   the `<select>`, a field id the page never advertised — is dropped by the host
@@ -135,7 +212,22 @@ skipped outright.
 
 ## Getting good fills
 
-Two properties of retrieval decide almost all of the quality.
+### Tell Fill who you are
+
+"Your email" is only answerable once Fill knows whose email to pick, and a
+vault often holds several: yours, a cofounder's, your contacts'. Set your name
+once on this machine:
+
+```bash
+printf 'OBSIDIAN_OWNER_NAME="Your Name"\n' >> ~/.obsidian-wiki/config
+```
+
+This lives in the per-machine config rather than the vault, because a vault
+shared through git syncs its profile to everyone. A solo vault can use
+`obsidian-wiki memory profile set name "Your Name"` instead. Either way, Fill
+also reads your `entities/<you>.md` page when its title or file name matches.
+
+Two other properties of retrieval decide most of the remaining quality.
 
 **Put what matters at the top of the page.** When many pages compete for the
 token budget, `context-pack` compresses each one to roughly its opening block.
@@ -179,7 +271,8 @@ instruction. The host then re-validates every returned fill against the form
 schema, so an injection that convinces the model to emit a value still cannot
 write to a field the page never offered.
 
-Nothing leaves your machine except the model call itself, which goes through the
+Apart from captures you send to the hosted wiki after signing in, nothing leaves
+your machine except the model call itself, which goes through the
 same CLI — and the same account — you already use in the terminal.
 
 ---

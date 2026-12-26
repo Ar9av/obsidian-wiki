@@ -483,3 +483,14 @@ def test_acronyms_are_not_stemmed_and_exact_title_still_wins(tmp_path: Path) -> 
     write_note(vault, "governing.md", "# Governing boards\n\nGovernance of committees, not AI.\n")
     assert [page.path for page, _ in rank_pages(load_pages(vault), "AWS")] == ["aws.md"]
     assert rank_pages(load_pages(vault), "AI Governance")[0][0].path == "governance.md"
+
+
+def test_rare_words_outrank_common_ones_and_question_filler_is_ignored(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    # "agent" is on every page, so it must not decide the ranking; "traction" is rare and must.
+    for name in ("runtime", "policy", "gateway", "audit"):
+        write_note(vault, f"{name}.md", f"# Agent {name}\n\nHow the agent {name} works for your team. Agent agent agent.\n")
+    write_note(vault, "choose-your-boundary.md", "# Choose your boundary\n\nYour agent, your rules, your call.\n")
+    write_note(vault, "metrics.md", "# Metrics\n\nAgent traction: 4.5k monthly users and 149 trials.\n")
+    ranked = rank_pages(load_pages(vault), "How much traction does your agent have?")
+    assert ranked[0][0].path == "metrics.md", [page.path for page, _ in ranked]

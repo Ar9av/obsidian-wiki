@@ -106,7 +106,8 @@ def bootstrap_dir() -> Path | None:
 
 
 def list_skills() -> list[str]:
-    return sorted(p.name for p in skills_dir().iterdir() if p.is_dir())
+    """Names of the bundled skills: folders holding a SKILL.md, not tool leftovers such as `.prismor/`."""
+    return sorted(p.name for p in skills_dir().iterdir() if (p / "SKILL.md").is_file())
 
 
 # ── Skill installation ───────────────────────────────────────────────────────
@@ -158,8 +159,8 @@ def install_skills(
     global _SYMLINK_FALLBACK
     installed = 0
     install_mode = "copy" if _SYMLINK_FALLBACK else mode
-    for skill in sorted(p for p in src_root.iterdir() if p.is_dir()):
-        name = skill.name
+    for name in list_skills():
+        skill = src_root / name
         if subset is not None and name not in subset:
             continue
         link_path = target_dir / name
