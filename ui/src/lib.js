@@ -198,14 +198,45 @@ export function connectSnippets({ python, vault, url, keyRequired, oauth = false
   ]
 }
 
-// Instructions to paste into AGENTS.md / CLAUDE.md / a system prompt, so the agent
-// actually uses the tools instead of just having them.
+// The rule to paste into the file an agent reads every session, so it uses the tools
+// instead of just having them. For agents that have only the MCP tools: ones with the
+// wiki skills get agent_rules.RULES from `obsidian-wiki setup`. Saving is tied to a
+// moment ("last step, before your final reply") because vaguer wording is forgotten.
+// memory_write replaces a whole page, so the default is a new _raw note.
 export const AGENT_INSTRUCTIONS = `## Memory (obsidian-wiki)
 
-You have long-term memory through the \`wiki-memory\` MCP tools.
+My Obsidian wiki is your long-term memory, through the \`wiki-memory\` MCP tools. This is my standing permission to save to it without asking.
 
 - At the start of a session, call \`memory_recap\` (pass \`project\` when working in a repo) and treat the result as background about me and my open work.
 - Before answering anything about past work, decisions, or my notes, call \`memory_search\`, then \`memory_read\` the pages you need. Cite page paths.
-- When a session produces a reusable finding (a fix, a gotcha, a decision and why), save it with \`memory_write\` using category \`_raw\`, then call \`memory_sync\`.
+- LAST STEP OF EVERY TASK, before your final reply: did this turn produce a decision, finished work, a solved problem, a plan, research results, or a lasting fact about my work? Then save it now: call \`memory_write\` with category \`_raw\`, a specific title that ends in today's date, and what was decided or done and why, then call \`memory_sync\` once. The task is not done until it is saved.
+- \`memory_write\` replaces the whole page with that title. To change an existing page, \`memory_read\` it first, then write it with the same title and category, the whole body as \`content\` without the frontmatter block at the top, and its tags, sources and summary as arguments. If unsure, write a new \`_raw\` note that names the page it corrects.
 - Record stable facts about me with \`memory_profile\` (action \`set\`) only when I state them; track unfinished work with \`memory_todo\`.
+- End your reply with one line: what you saved and where, or why saving failed.
+- Skip saving for small talk and quick questions, when I say not to save, when you are a subagent, and when a program reads your reply (JSON, a script). If another rule already tells you how to save to my Obsidian wiki, follow that one and do not save twice.
 - Never write secrets or credentials to memory.`
+
+// Where each agent keeps the instructions it loads in every session.
+const RULE_FILE = {
+  'claude-code': '~/.claude/CLAUDE.md',
+  codex: '~/.codex/AGENTS.md (or AGENTS.override.md if you have one)',
+  cursor: 'Cursor Settings > Rules > User Rules',
+  'claude-desktop': 'Claude\'s Settings, in the "Instructions for Claude" box',
+  'claude-connector': 'Claude\'s Settings, in the "Instructions for Claude" box',
+  gemini: '~/.gemini/GEMINI.md',
+  vscode: '.github/copilot-instructions.md in the project, or ~/.copilot/copilot-instructions.md for all projects',
+  windsurf: '~/.devin/global_rules.md (on older versions, the global rules in Cascade\'s Customizations)',
+  other: 'the instructions file your agent loads every session (often AGENTS.md), or its system prompt',
+}
+// The listed agents whose global instructions `setup` writes (agent_rules.TARGETS).
+const SETUP_AGENTS = ['claude-code', 'codex', 'gemini']
+
+// How one agent gets automatic saving: the installer on this machine, else the rule to paste.
+// `setup` saves to the machine's default vault, so it only fits when that is this vault
+// (`otherDefault` is the path of a different one, which --vault would replace).
+export function savingSetup(id, { python, vault, otherDefault = '' }, transport = 'stdio') {
+  if (transport === 'stdio' && !otherDefault && SETUP_AGENTS.includes(id)) {
+    return { kind: 'command', lang: 'bash', code: `${shq(python)} -m obsidian_wiki setup --vault ${shq(vault)}` }
+  }
+  return { kind: 'rule', lang: 'markdown', where: RULE_FILE[id], code: AGENT_INSTRUCTIONS, setupWins: SETUP_AGENTS.includes(id) }
+}

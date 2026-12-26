@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -853,6 +855,26 @@ def test_mcp_servers_carry_instructions_and_read_only_has_no_write_advice(monkey
     assert "memory_sync" not in server.mcp_read.instructions
     assert "memory_profile" in server.mcp.instructions and "memory_profile" not in server.mcp_read.instructions
     assert "secrets" in server.mcp.instructions and "project" in server.mcp_read.instructions
+    assert "LAST STEP OF EVERY TASK" in server.mcp.instructions
+    assert "LAST STEP" not in server.mcp_read.instructions
+
+
+def test_the_viewers_saving_rule_names_only_tools_the_server_has(client):
+    server = sys.modules["obsidian_wiki.server"]
+    text = (Path(__file__).parent.parent / "ui/src/lib.js").read_text(encoding="utf-8")
+    rule = text.split("export const AGENT_INSTRUCTIONS = `", 1)[1].split("credentials to memory.`", 1)[0]
+    named = set(re.findall(r"memory_\w+", rule))
+    assert {"memory_write", "memory_sync"} <= named <= {tool[0] for tool in server._TOOLS}
+
+
+def test_connect_reports_a_default_vault_other_than_the_open_one(tmp_path, monkeypatch):
+    from obsidian_wiki import ui_tools
+
+    monkeypatch.setattr(ui_tools, "config_dir", lambda: tmp_path)
+    assert ui_tools.other_default_vault(tmp_path / "a") == ""  # no default yet
+    (tmp_path / "config").write_text(f'OBSIDIAN_VAULT_PATH="{(tmp_path / "a").as_posix()}"\n', encoding="utf-8")
+    assert ui_tools.other_default_vault(tmp_path / "a") == ""
+    assert ui_tools.other_default_vault(tmp_path / "b") == str((tmp_path / "a").resolve())
 
 
 def test_write_hook_covers_bulk_writes_and_a_veto_rejects_the_whole_batch(client, tmp_path, monkeypatch):

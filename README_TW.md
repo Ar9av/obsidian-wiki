@@ -159,7 +159,7 @@ obsidian-wiki ui                      # 開啟 http://127.0.0.1:3114/ui
 **把任何 agent 接上它。** 在側邊欄打開 **Connect an agent**：
 
 1. 選擇你的 agent（Claude Code、Codex、Cursor、Claude Desktop、Gemini CLI、VS Code、Windsurf 或任何 MCP client）並複製設定。stdio 不需要執行伺服器；HTTP 則連到託管的 vault。
-2. MCP 用戶端連線時會從伺服器收到使用說明。若用戶端忽略伺服器說明，再把記憶使用說明貼進 agent 的 `AGENTS.md` / `CLAUDE.md`，讓它在 session 開始時仍會去回顧，並把發現存回來。
+2. 讓它自動儲存。同一個分頁會給你 `obsidian-wiki setup` 指令（這台電腦上的 Claude Code、Codex 和 Gemini CLI），或一小段規則，貼進 agent 每個 session 都會載入的檔案（其他 agent，以及所有透過 HTTP 連線的 agent）。之後完成的工作不用你開口就會存起來。
 3. 驗證：請 agent 呼叫 `memory_recap`。
 
 <p align="center">

@@ -72,6 +72,21 @@ def known_vaults(startup: Path) -> list[dict[str, Any]]:
     return out
 
 
+def other_default_vault(current: Path) -> str:
+    """The machine's default vault when it is not ``current``, else empty.
+
+    `obsidian-wiki setup` makes agents save to the default vault, so the Connect
+    page must not offer it for another one.
+    """
+    from obsidian_wiki.cli import _read_config_file
+
+    raw = _read_config_file(config_dir() / "config").get("OBSIDIAN_VAULT_PATH", "")
+    if not raw or raw == "/path/to/your/vault":
+        return ""
+    path = Path(raw).expanduser().resolve()
+    return "" if path == current.expanduser().resolve() else str(path)
+
+
 def pick_vault(startup: Path, path: str) -> Path:
     """Only vaults the user has configured can be opened, never an arbitrary path."""
     for vault in known_vaults(startup):

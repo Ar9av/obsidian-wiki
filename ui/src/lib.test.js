@@ -96,6 +96,23 @@ test('connect snippets: valid configs, quoted paths, no embedded key', async () 
   assert.ok(!open['claude-code'].includes('--header') && !JSON.parse(open.cursor).mcpServers['wiki-memory'].headers)
 })
 
+test('every listed agent gets the setup command or the saving rule, never neither', async () => {
+  const { AGENT_INSTRUCTIONS, connectSnippets, savingSetup } = await import('./lib.js')
+  const env = { python: '/a b/python', vault: '/my vault', url: 'http://127.0.0.1:3114/mcp/', keyRequired: true }
+  const kinds = (transport, extra) => Object.fromEntries(connectSnippets(env, transport).map(({ id }) => {
+    const save = savingSetup(id, { ...env, ...extra }, transport)
+    if (save.kind === 'rule') assert.ok(save.where && save.code === AGENT_INSTRUCTIONS, id)
+    else assert.equal(save.code, "'/a b/python' -m obsidian_wiki setup --vault '/my vault'")
+    return [id, save.kind]
+  }))
+  const local = kinds('stdio')
+  assert.deepEqual(Object.keys(local).filter((id) => local[id] === 'command'), ['claude-code', 'codex', 'gemini'])
+  assert.ok(Object.values(kinds('http')).every((k) => k === 'rule'))
+  // setup saves to the default vault, so it is not offered while viewing another one.
+  assert.ok(Object.values(kinds('stdio', { otherDefault: '/work' })).every((k) => k === 'rule'))
+  assert.match(AGENT_INSTRUCTIONS, /LAST STEP OF EVERY TASK, before your final reply/)
+})
+
 test('next actions: one per need, most useful first, nothing for a tidy vault', async () => {
   const { nextActions } = await import('./lib.js')
   const tidy = { pages: 3, raw_count: 0, staging_count: 0, sources: [], git: { repo: true, dirty_count: 0 } }

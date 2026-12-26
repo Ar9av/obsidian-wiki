@@ -562,8 +562,12 @@ _INSTRUCTIONS_READ = (
 _INSTRUCTIONS_WRITE = (
     _INSTRUCTIONS_READ
     + " Before writing, search for an existing page and update it rather than adding a duplicate. "
-    "When a session produces a reusable finding (a fix, a gotcha, a decision and why), save it with "
-    "memory_write using category '_raw', then call memory_sync once to refresh index.md and hot.md. "
+    "LAST STEP OF EVERY TASK, before your final reply: if it produced a decision, finished work, a "
+    "solved problem, a plan or research results, save it with memory_write using category '_raw' and a "
+    "specific title that ends in today's date, then call memory_sync once to refresh index.md and hot.md. "
+    "memory_write replaces the whole page: to change one, memory_read it, then write the same title and "
+    "category with the whole body (without the frontmatter block) as content, and its tags, sources and "
+    "summary as arguments. If the owner's own rules already say how to save to this wiki, follow those and do not save twice. "
     "Record stable facts about the owner with memory_profile (action set) only when they state them; "
     "track unfinished work with memory_todo. Never write secrets or credentials to memory."
 )
@@ -1145,6 +1149,7 @@ async def http_connect(request: Request) -> dict[str, Any]:
         "access": access,
         "oauth": OAUTH,
         "public_url": PUBLIC_URL,
+        "other_default": ui_tools.other_default_vault(VAULT),
         "tools": [{"name": t.name, "description": t.description or ""} for t in await server.list_tools()],
     }
 
