@@ -236,6 +236,16 @@ def test_titles_that_shorten_to_one_name_keep_their_own_page(memory: Memory, tit
     assert len(list((memory.vault / "references").glob("*.md"))) == len(titles)
 
 
+def test_an_old_ascii_name_is_still_updated_when_another_title_has_the_plain_name(memory: Memory) -> None:
+    old = memory.vault / "references" / "note.md"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("---\ntitle: 로그인#\n---\n\nOld body.\n", encoding="utf-8")
+    plain = memory.add("Plain.", title="로그인")["path"]
+    assert memory.add("New body.", title="로그인#")["path"] == "references/note.md"
+    assert "New body." in old.read_text(encoding="utf-8")
+    assert "Plain." in memory.get(plain)
+
+
 def test_a_page_keeps_its_name_after_the_other_one_is_gone(memory: Memory) -> None:
     first, second = memory.add("Page one.", title="C++"), memory.add("Page two.", title="C#")
     assert first["path"] == "references/c.md" != second["path"]
