@@ -56,7 +56,7 @@ from obsidian_wiki.graph_analysis import (  # noqa: E402
 )
 from obsidian_wiki.links import PageIndex, strip_code  # noqa: E402
 from obsidian_wiki.provenance import archive_wikilink_relpath  # noqa: E402
-from obsidian_wiki.vault import BLOCK_SCALAR_RE, CJK_CHARS, CJK_RE, cjk_split  # noqa: E402
+from obsidian_wiki.vault import BLOCK_SCALAR_RE, CJK_CHARS, CJK_RE, cjk_split, join_wrapped  # noqa: E402
 from obsidian_wiki.temporal import is_current, parse_date, superseded_target  # noqa: E402
 
 __all__ = ["SKIP_DIRS", "SKIP_ROOT_FILES", "build_index", "classify_query",
@@ -74,7 +74,7 @@ def _extract_scalar(front: str, key: str) -> str:
     `key:` line itself (see issue #156 — a naive same-line regex captures
     the `>-` indicator instead of the text).
     """
-    lines = front.splitlines()
+    lines = join_wrapped(front).splitlines()
     pattern = re.compile(rf"^{re.escape(key)}:\s*(.*)$")
     for i, line in enumerate(lines):
         m = pattern.match(line)

@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
 from obsidian_wiki.temporal import is_current, superseded_target
-from obsidian_wiki.vault import BLOCK_SCALAR_RE, CJK_CHARS, CJK_RE, cjk_split, iter_md, split_frontmatter
+from obsidian_wiki.vault import BLOCK_SCALAR_RE, CJK_CHARS, CJK_RE, cjk_split, iter_md, join_wrapped, split_frontmatter
 
 
 DEFAULT_BUDGET = 8_000
@@ -131,7 +131,7 @@ def _unquote(value: str) -> str:
 
 def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
     values: dict[str, Any] = {}
-    lines = frontmatter.splitlines()
+    lines = join_wrapped(frontmatter).splitlines()
     index = 0
     while index < len(lines):
         line = lines[index]

@@ -41,7 +41,7 @@ from typing import Iterable, Optional, Sequence
 from obsidian_wiki import clock
 from obsidian_wiki.cache import advisory_lock
 from obsidian_wiki.provenance import archive_wikilink_relpath
-from obsidian_wiki.vault import BLOCK_SCALAR_RE, FRONTMATTER_RE, iter_md, split_frontmatter
+from obsidian_wiki.vault import BLOCK_SCALAR_RE, FRONTMATTER_RE, iter_md, join_wrapped, split_frontmatter
 from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
 
 MEMORY_LOCK_NAME = ".memory.lock"
@@ -174,7 +174,7 @@ def parse_frontmatter(frontmatter: str) -> dict:
     memory surfaces use titles and summaries as single-line previews.
     """
     values: dict = {}
-    lines = frontmatter.splitlines()
+    lines = join_wrapped(frontmatter).splitlines()
     i = 0
     while i < len(lines):
         line = lines[i]

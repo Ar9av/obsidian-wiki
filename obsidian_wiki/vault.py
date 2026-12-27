@@ -73,6 +73,35 @@ def split_frontmatter(text: str) -> tuple[str, str]:
     return (match.group(1), text[match.end():]) if match else ("", text)
 
 
+def join_wrapped(frontmatter: str) -> str:
+    """Put each value that wraps onto later lines back on its `key:` line.
+
+    YAML writers wrap long plain text, quoted text and `[a, b]` lists. The
+    frontmatter readers work line by line, so without this they keep only the
+    first line. Block scalars and block lists are left as they are.
+    """
+    out: list[str] = []
+    joining = False
+    for line in frontmatter.splitlines():
+        if joining and not line.strip():
+            continue
+        if joining and line.startswith((" ", "\t", "]")):
+            part = line.strip()
+            if out[-1].endswith("\\"):  # PyYAML's break inside double quotes: `\` ends the line, `\ ` opens the next
+                out[-1] = out[-1][:-1] + part.removeprefix("\\")
+            else:
+                out[-1] += " " + part
+            continue
+        key, colon, value = line.partition(":")
+        value = value.strip()
+        joining = bool(
+            colon and value and not key.startswith((" ", "\t", "-", "#"))
+            and not value.startswith("#") and not BLOCK_SCALAR_RE.match(value.split(" #")[0].strip())
+        )
+        out.append(line.rstrip() if joining else line)
+    return "\n".join(out)
+
+
 def okignore_patterns(vault: Path) -> list[str]:
     """Patterns from the vault-root `.okignore` (gitignore syntax, subset)."""
     try:

@@ -78,6 +78,40 @@ def test_frontmatter_empty_block_scalar(ending: str) -> None:
         assert values["tags"] == ["test"]
 
 
+WRAPPED = (
+    "title: 'A long title\n  that wraps'\n"
+    "tags: [one, two,\n  three]\n"
+    "aliases: [\n  first,\n  second\n]\n"
+    "summary: Starts here,\n  goes on: with a colon\n\n  and ends.\n"
+    'note: "split\\\n  \\ by PyYAML"\n'
+    "sources:\n  - first.md\n"
+    "updated: 2026-09-26"
+)
+
+
+def test_frontmatter_joins_wrapped_values() -> None:
+    assert mem.parse_frontmatter(WRAPPED) == {
+        "title": "A long title that wraps",
+        "tags": ["one", "two", "three"],
+        "aliases": ["first", "second"],
+        "summary": "Starts here, goes on: with a colon and ends.",
+        "note": "split by PyYAML",
+        "sources": ["first.md"],
+        "updated": "2026-09-26",
+    }
+
+
+def test_every_frontmatter_reader_joins_wrapped_values() -> None:
+    from obsidian_wiki import context_pack, graphrag, lint
+
+    summary = "Starts here, goes on: with a colon and ends."
+    assert graphrag._extract_scalar(WRAPPED, "summary") == summary
+    assert lint._parse_frontmatter_values(WRAPPED)["summary"] == summary
+    values = context_pack._frontmatter_values(WRAPPED)
+    assert values["summary"] == summary
+    assert values["tags"] == ("one", "two", "three")
+
+
 def test_frontmatter_preserves_inline_scalars_and_lists() -> None:
     assert mem.parse_frontmatter(
         'title: ">-"\nsummary: > not a block scalar\n'
