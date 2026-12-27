@@ -22,7 +22,7 @@ from obsidian_wiki.provenance import (
     parse_snapshots_field,
 )
 from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
-from obsidian_wiki.vault import iter_instruction_files, iter_md, okignore_patterns, okignored, split_frontmatter
+from obsidian_wiki.vault import iter_instruction_files, iter_md, join_wrapped, okignore_patterns, okignored, split_frontmatter
 from obsidian_wiki.temporal import (
     SUPERSEDED_FIELD,
     YAML_NULLS,
@@ -168,7 +168,7 @@ def _slug(text: str) -> str:
 
 def _parse_frontmatter_values(frontmatter: str) -> dict[str, str]:
     values: dict[str, str] = {}
-    lines = frontmatter.splitlines()
+    lines = join_wrapped(frontmatter).splitlines()
     i = 0
     while i < len(lines):
         line = lines[i]
