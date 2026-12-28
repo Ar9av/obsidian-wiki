@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from obsidian_wiki import __version__
+from obsidian_wiki.vault import is_vault_root
 
 HOME = Path.home()
 
@@ -2205,6 +2206,23 @@ def _report_empty_local_vault(env_file: Path | str) -> None:
     )
 
 
+def _config_for_vault(vault: Path) -> tuple[dict[str, str], str]:
+    """The settings of the `.env` above `vault`, or the config, that points at it.
+
+    A vault found from the working directory must not pick up another vault's
+    link format or schema, so with no such config it gets the defaults.
+    """
+    # wiki-switch leaves `config.bak-<date>` backups next to the real ones.
+    named = (p for p in sorted(GLOBAL_CONFIG_DIR.glob("config.*")) if not p.name.startswith("config.bak"))
+    for path in (*(p / ".env" for p in vault.parents), GLOBAL_CONFIG, *named):
+        config = _read_config_file(path)
+        configured = config.get("OBSIDIAN_VAULT_PATH", "")
+        if configured and Path(configured).expanduser().resolve() == vault:
+            return config, str(path)
+    # Set outright: callers fall back to the global config when it is missing.
+    return {"OBSIDIAN_VAULT_PATH": str(vault), "OBSIDIAN_LINK_FORMAT": "wikilink"}, "current-vault"
+
+
 def _resolve_schema_command_context(
     vault_arg: str | None,
 ) -> tuple[Path, dict[str, str], str] | None:
@@ -2234,7 +2252,10 @@ def _resolve_schema_command_context(
                 config = local
                 config_source = str(candidate)
                 break
-            if current == HOME or current.parent == current:
+            if is_vault_root(current):
+                config, config_source = _config_for_vault(current)
+                break
+            if current == HOME.resolve() or current.parent == current:
                 break
             current = current.parent
         if not config:
@@ -2655,51 +2676,17 @@ def cmd_snapshots_apply(args: argparse.Namespace) -> int:
 
 
 def _resolve_command_vault(vault_arg: str | None) -> Path | None:
-    resolved = (
-        vault_arg
-        if vault_arg is not None
-        else _read_config_value("OBSIDIAN_VAULT_PATH")
-    )
-    if not resolved:
+    if vault_arg is None:
+        context = _resolve_schema_command_context(None)
+        return context[0] if context else None
+    if not vault_arg:
         print("error: vault not configured; pass a path or run obsidian-wiki setup", file=sys.stderr)
         return None
-    vault = Path(resolved).expanduser().resolve()
+    vault = Path(vault_arg).expanduser().resolve()
     if not vault.is_dir():
         print(f"error: vault not found: {vault}", file=sys.stderr)
         return None
     return vault
-
-
-def _read_env_value(path: Path, key: str) -> tuple[bool, str]:
-    if not path.is_file():
-        return False, ""
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if line.startswith(f"{key}="):
-            return True, line.split("=", 1)[1].strip().strip('"')
-    return False, ""
-
-
-def _resolve_context_pack_vault(vault_arg: str | None) -> Path | None:
-    if vault_arg is not None:
-        return _resolve_command_vault(vault_arg)
-
-    current = Path.cwd().resolve()
-    home = HOME.resolve()
-    while True:
-        found, local_vault = _read_env_value(
-            current / ".env",
-            "OBSIDIAN_VAULT_PATH",
-        )
-        if found:
-            if not local_vault:
-                _report_empty_local_vault(current / ".env")
-                return None
-            return _resolve_command_vault(local_vault)
-        if current == home or current.parent == current:
-            break
-        current = current.parent
-    return _resolve_command_vault(None)
 
 
 _CODE_UNDERSTANDING_KEYS = ("CODE_UNDERSTANDING_BACKEND", "CODE_UNDERSTANDING_CODEGRAPH_BIN")
@@ -2937,14 +2924,8 @@ def _print_query(result: dict[str, object]) -> None:
 def cmd_query(args: argparse.Namespace) -> int:
     from obsidian_wiki.graphrag import query
 
-    vault_arg = args.vault or _read_config_value("OBSIDIAN_VAULT_PATH")
-    if not vault_arg:
-        print("error: vault not configured; pass --vault or run obsidian-wiki setup", file=sys.stderr)
-        return 1
-
-    vault = Path(vault_arg).expanduser().resolve()
-    if not vault.is_dir():
-        print(f"error: vault not found: {vault}", file=sys.stderr)
+    vault = _resolve_command_vault(args.vault or None)
+    if vault is None:
         return 1
 
     try:
@@ -3014,13 +2995,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
         run_eval,
     )
 
-    vault_arg = args.vault or _read_config_value("OBSIDIAN_VAULT_PATH")
-    if not vault_arg:
-        print("error: vault not configured; pass --vault or run obsidian-wiki setup", file=sys.stderr)
-        return 1
-    vault = Path(vault_arg).expanduser().resolve()
-    if not vault.is_dir():
-        print(f"error: vault not found: {vault}", file=sys.stderr)
+    vault = _resolve_command_vault(args.vault or None)
+    if vault is None:
         return 1
 
     gold = Path(args.gold).expanduser() if args.gold else default_goldset_path(vault)
@@ -3814,7 +3790,7 @@ def cmd_hooks(args: argparse.Namespace) -> int:
 def cmd_context_pack(args: argparse.Namespace) -> int:
     from obsidian_wiki.context_pack import ContextError, build_context_pack, render_markdown
 
-    vault = _resolve_context_pack_vault(args.vault)
+    vault = _resolve_command_vault(args.vault)
     if vault is None:
         return 1
     try:
@@ -3848,7 +3824,7 @@ def cmd_recall(args: argparse.Namespace) -> int:
         except json.JSONDecodeError:
             return 0
         prompt = str(payload.get("prompt", "")) if isinstance(payload, dict) else ""
-    vault = _resolve_context_pack_vault(args.vault)
+    vault = _resolve_command_vault(args.vault)
     if vault is None:
         return 1
     try:

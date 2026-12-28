@@ -47,6 +47,7 @@ from typing import Any, Iterable, Optional, Sequence, Union
 from obsidian_wiki import clock as _clock
 from obsidian_wiki import memory as _mem
 from obsidian_wiki.page_names import page_path
+from obsidian_wiki.vault import is_vault_root
 
 DEFAULT_CATEGORY = "references"
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -107,7 +108,7 @@ def _render_messages(messages: Sequence[dict]) -> str:
 
 def resolve_vault(explicit: Optional[str] = None) -> Path:
     """Explicit path, then ``OBSIDIAN_VAULT_PATH``, then the Config Resolution
-    Protocol: a ``.env`` up the tree, then the global config."""
+    Protocol: the nearest ``.env`` or vault folder up the tree, then the global config."""
     if explicit:
         return Path(explicit).expanduser().resolve()
 
@@ -129,6 +130,8 @@ def resolve_vault(explicit: Optional[str] = None) -> Path:
         found = read(current / ".env")
         if found:
             return Path(found).expanduser().resolve()
+        if is_vault_root(current):
+            return current
         if current == home or current.parent == current:
             break
         current = current.parent

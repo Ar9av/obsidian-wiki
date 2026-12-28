@@ -22,7 +22,7 @@ until the owner approves the diff with `/wiki-stage-commit`.
 `WRITING.md` preferences apply only to newly drafted or rewritten natural-language Markdown; preserve source content and structured records.
 
 1. **Resolve config** with the Config Resolution Protocol in `llm-wiki/SKILL.md`
-   (inline `@name` override, then CWD `.env`, then global config). This gives
+   (inline `@name` override, then CWD `.env` or vault folder, then global config). This gives
    `OBSIDIAN_VAULT_PATH` and `OBSIDIAN_LINK_FORMAT`. Read the vault's `AGENTS.md`.
 2. **Parse the window.** Default is the last 7 days. "since 2026-11-01", "last 2 weeks"
    and "this month" map to `--since 2026-11-01`, `--since 2w` and `--since 30d`. A named

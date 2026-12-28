@@ -30,8 +30,9 @@ case "${WIKI_SESSION_RECAP:-}" in
 esac
 
 # --- resolve the vault, following the Config Resolution Protocol ------------
-# 1. Walk up from CWD for a .env containing OBSIDIAN_VAULT_PATH, stopping at
-#    $HOME. 2. Fall back to the global config. Anything else: stay quiet.
+# 1. Walk up from CWD for a .env containing OBSIDIAN_VAULT_PATH, or a folder
+#    that is itself a vault (not a rebuild archive), stopping at $HOME.
+# 2. Fall back to the global config. Anything else: stay quiet.
 
 read_var() {  # read_var <file> <key>
   [[ -f "$1" ]] || return 1
@@ -49,6 +50,9 @@ find_vault() {
   while :; do
     if value=$(read_var "$dir/.env" OBSIDIAN_VAULT_PATH) && [[ -n "$value" ]]; then
       printf '%s' "$value"; return 0
+    fi
+    if [[ -f "$dir/.manifest.json" && -f "$dir/index.md" && "${dir%/*}" != */_archives ]]; then
+      printf '%s' "$dir"; return 0
     fi
     [[ "$dir" == "$HOME" || "$dir" == "/" ]] && break
     dir=$(dirname "$dir")
