@@ -44,7 +44,7 @@ A `.manifest.json` tracks every source that's been ingested — path, timestamps
 
 ## The loop
 
-1. Agent resolves the vault path (`@name`, then `.env`, then global config)
+1. Agent resolves the vault path (`@name`, then the nearest `.env` or vault folder, then global config)
 2. Agent reads `.manifest.json` to know what's already been done
 3. Agent reads the relevant skill for instructions
 4. Agent uses its built-in tools to do the work

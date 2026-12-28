@@ -32,11 +32,14 @@ def _page(vault: Path, name: str, *, title: str, summary: str, links: list[str] 
 def _run(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["HOME"] = str(home)
+    # Run in the fake HOME: a developer's own `.env` at the repo root would win.
+    home.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
         [sys.executable, "-m", "obsidian_wiki.cli", *args],
         capture_output=True,
         text=True,
         env=env,
+        cwd=home,
     )
 
 

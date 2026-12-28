@@ -6,7 +6,8 @@ set -euo pipefail
 # that the shell prompt reads on terminal open.
 #
 # Config resolution order (mirrors llm-wiki/SKILL.md protocol):
-#   1. Walk up from CWD looking for .env with OBSIDIAN_VAULT_PATH
+#   1. Walk up from CWD looking for .env with OBSIDIAN_VAULT_PATH, or a folder
+#      that is itself a vault (not a rebuild archive)
 #   2. Fall back to the global config (XDG-style; legacy ~/.obsidian-wiki honored)
 #   3. Exit with error if neither found
 
@@ -29,6 +30,10 @@ _find_config() {
       echo "$dir/.env"
       return
     fi
+    if [[ -f "$dir/.manifest.json" && -f "$dir/index.md" && "${dir%/*}" != */_archives ]]; then
+      echo "$dir"
+      return
+    fi
     dir="$(dirname "$dir")"
   done
   local global_config
@@ -47,8 +52,12 @@ if [[ -z "$CONFIG_FILE" ]]; then
   exit 1
 fi
 
-# shellcheck source=/dev/null
-source "$CONFIG_FILE"
+if [[ -d "$CONFIG_FILE" ]]; then
+  OBSIDIAN_VAULT_PATH="$CONFIG_FILE"
+else
+  # shellcheck source=/dev/null
+  source "$CONFIG_FILE"
+fi
 
 if [[ -z "${OBSIDIAN_VAULT_PATH:-}" ]]; then
   echo "[wiki-daily] OBSIDIAN_VAULT_PATH not set in $CONFIG_FILE — skipping" >&2

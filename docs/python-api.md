@@ -37,7 +37,7 @@ The caller already has an LLM. It does not need a second one hidden in the stora
 
 ### `Memory(vault=None, *, user_id="", link_format="wikilink", create=False)`
 
-Omit `vault` to use the Config Resolution Protocol: `OBSIDIAN_VAULT_PATH`, then a `.env` up the directory tree, then the global config.
+Omit `vault` to use the Config Resolution Protocol: `OBSIDIAN_VAULT_PATH`, then the nearest `.env` or vault folder up the directory tree, then the global config.
 
 ### Knowledge
 

@@ -23,6 +23,20 @@ SKIP_DIRS = frozenset({
     ".obsidian", ".git", "venv", "node_modules", "__pycache__",
 })
 
+
+def is_vault_root(folder: Path) -> bool:
+    """True if `folder` is itself a wiki vault, by the two files setup always writes.
+
+    A rebuild archive (`_archives/<timestamp>/`) keeps copies of both, so it is
+    ruled out: from inside one, the vault is the folder that holds `_archives`.
+    """
+    return (
+        folder.parent.name != "_archives"
+        and (folder / ".manifest.json").is_file()
+        and (folder / "index.md").is_file()
+    )
+
+
 #: CRLF-tolerant so a vault edited on Windows parses the same as one from Unix.
 FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
 # A bare `>`, `>-`, `>+`, `|`, `|-`, `|+` (optionally followed by an indent

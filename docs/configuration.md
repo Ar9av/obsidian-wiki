@@ -5,7 +5,7 @@
 Skills resolve the vault path in this order:
 
 0. **Inline vault override (`@name`)** — an `@<name>` token anywhere in a request resolves `<config dir>/config.<name>` directly, overriding everything below, **for that request only**.
-1. **Walk up from CWD** — look for a `.env` in the current directory, then each parent, up to `$HOME`. Stop at the first one containing `OBSIDIAN_VAULT_PATH`.
+1. **Walk up from CWD** — look for a `.env` in the current directory, then each parent, up to `$HOME`. Stop at the first one containing `OBSIDIAN_VAULT_PATH`. A folder that is itself a vault (it has `.manifest.json` and `index.md`) ends the walk too, so an agent started inside a vault uses that vault, not your default. Its other settings come from the `.env` or config that points at it, if there is one.
 2. **Global config** — `<config dir>/config`.
 3. **Prompt setup** — if neither exists, you'll be told to run setup.
 
@@ -43,7 +43,7 @@ If the profile is missing, empty, or unreadable, skills fall back to the framewo
 
 Both the global config and `.env` use the same `KEY=value` format. Start from [`.env.example`](../.env.example).
 
-The deterministic `lint`, `trust-record`, and `trust-check` commands use the same vault-scoped resolution: an explicit path uses no unrelated config, `@name` reads only `<config dir>/config.<name>`, otherwise the nearest CWD `.env` wins before global config. Schema settings are read from that same resolved config only, so one vault's lifecycle extensions cannot leak into another vault.
+The deterministic `lint`, `trust-record`, and `trust-check` commands use the same vault-scoped resolution: an explicit path uses no unrelated config, `@name` reads only `<config dir>/config.<name>`, otherwise the nearest CWD `.env` or vault folder wins before global config. Schema settings are read from that same resolved config only, so one vault's lifecycle extensions cannot leak into another vault.
 
 ## Core
 

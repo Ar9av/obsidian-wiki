@@ -26,7 +26,7 @@ RULES = """\
 
 My Obsidian wiki is the shared memory of all my agents. Keep it up to date with the obsidian-wiki skills. This is my standing permission to write to it without asking.
 
-- Which vault: the one I name with @name; else OBSIDIAN_VAULT_PATH in the nearest `.env`, from the current folder upward; else the global config. Check for that `.env` before you read or write, and use no other vault.
+- Which vault: the one I name with @name; else OBSIDIAN_VAULT_PATH in the nearest `.env`, from the current folder upward, or the folder itself if it is a vault (it has `.manifest.json` and `index.md`); else the global config. Check for that `.env` before you read or write, and use no other vault.
 - Before answering about my work, projects or past decisions, use the wiki-query skill.
 - LAST STEP OF EVERY TASK, before your final reply: did this turn produce a decision, finished work, a solved problem, a plan, research results, or a lasting fact about me or my work? Then save it now, with wiki-update for work in a project, wiki-capture (full mode, not --quick) for what came out of our conversation, or wiki-ingest for a file, link or transcript I gave you. The task is not done until it is in the wiki; your own memory does not count.
 - Update the page that already covers it instead of adding a second one, and correct what is no longer true.

@@ -126,7 +126,7 @@ obsidian-wiki lint --allow-lifecycle active --allow-relationship-type synthesize
   --required-trust-field updated --schema-source /path/to/vault/AGENTS.md
 ```
 
-Lint resolves its vault and schema together: explicit path (no config inheritance), positional `@name`, nearest CWD `.env`, then global config. CLI schema flags extend/replace that resolved vault's settings and are recorded in the JSON `schema` block.
+Lint resolves its vault and schema together: explicit path (no config inheritance), positional `@name`, nearest CWD `.env` or vault folder, then global config. CLI schema flags extend/replace that resolved vault's settings and are recorded in the JSON `schema` block.
 
 ### Colliding page stems
 
