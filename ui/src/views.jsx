@@ -58,9 +58,14 @@ export const Loading = () => <Stack px="8">{[0, 1, 2].map((i) => <Skeleton key={
 export const ErrorState = ({ message }) => <EmptyState colorScheme="red" title="Couldn't load this" description={message} py="16" />
 export const NotFound = () => <EmptyState title="Nothing here" description="That view doesn't exist." py="16" />
 
+// True below the md breakpoint, where rows stack and buttons need finger-sized targets.
+export const usePhone = () => useBreakpointValue({ base: true, md: false }, { ssr: false })
+// Spread onto a Button so a phone gets a 40px tap target; desktop keeps the compact size.
+export const tapTarget = (phone) => (phone ? { minH: '10', minW: '10' } : {})
+
 export function DataTable({ head, rows, empty = 'Nothing to show.' }) {
   // Phones get one card per row instead of a table that scrolls sideways.
-  const stacked = useBreakpointValue({ base: true, md: false }, { ssr: false })
+  const stacked = usePhone()
   if (!rows.length) return <Text color="muted" fontSize="sm">{empty}</Text>
   if (stacked) {
     return (
@@ -523,6 +528,8 @@ export function StagingView() {
   const st = useFetch('/v1/staging', [tick])
   const { reload } = useVault()
   const toast = useToast()
+  const phone = usePhone()
+  const tap = tapTarget(phone)
   const [picked, setPicked] = useState(new Set())
   const [busy, setBusy] = useState(false)
   const items = st.data?.items ?? []
@@ -556,21 +563,29 @@ export function StagingView() {
                 <Text fontSize="sm">{chosen.length ? `${chosen.length} selected` : 'Select all'}</Text>
               </Checkbox>
               {chosen.length > 0 && <>
-                <Button size="sm" colorScheme="purple" isLoading={busy} isDisabled={chosen.every((it) => it.kind === 'patch')}
+                <Button size="sm" {...tap} colorScheme="purple" isLoading={busy} isDisabled={chosen.every((it) => it.kind === 'patch')}
                   onClick={() => decide('promote', chosen.filter((it) => it.kind !== 'patch'))}>Promote {chosen.filter((it) => it.kind !== 'patch').length}</Button>
-                <Button size="sm" variant="outline" colorScheme="red" isLoading={busy}
+                <Button size="sm" {...tap} variant="outline" colorScheme="red" isLoading={busy}
                   onClick={() => window.confirm(`Discard ${chosen.length} staged file${chosen.length > 1 ? 's' : ''} back to _raw/?`) && decide('discard', chosen)}>Discard {chosen.length}</Button>
               </>}
             </HStack>
             {items.map((it) => (
-              <Section key={it.staged_path} title={<HStack>
-                <Checkbox isChecked={picked.has(it.staged_path)} onChange={(e) => toggle(it.staged_path, e.target.checked)} aria-label={`Select ${it.live_path}`} />
-                <Badge>{it.kind}</Badge><span>{it.live_path}</span>
-                <Box flex="1" />
-                <Button size="xs" textTransform="none" colorScheme="purple" variant="outline" isDisabled={busy || it.kind === 'patch'} title={it.kind === 'patch' ? 'Merge patches with /wiki-stage-commit' : undefined}
-                  onClick={() => decide('promote', [it])}>Promote</Button>
-                <Button size="xs" textTransform="none" variant="ghost" colorScheme="red" isDisabled={busy} onClick={() => decide('discard', [it])}>Discard</Button>
-              </HStack>}>
+              // The path takes the full row and wraps; the buttons drop below it when the
+              // row is too narrow for both, instead of squeezing the path into a sliver.
+              <Section key={it.staged_path} title={<Flex wrap="wrap" align="center" columnGap="3" rowGap="2">
+                <HStack spacing="2" flex="1 1 16rem" minW="0" align="center">
+                  <Checkbox isChecked={picked.has(it.staged_path)} onChange={(e) => toggle(it.staged_path, e.target.checked)} aria-label={`Select ${it.live_path}`}
+                    size={phone ? 'lg' : 'md'} p={phone ? '2.5' : undefined} m={phone ? '-2.5' : undefined} />
+                  <Badge flexShrink="0">{it.kind}</Badge>
+                  <Text as="span" minW="0" wordBreak="break-word" title={it.live_path}
+                    textTransform={phone ? 'none' : undefined} letterSpacing={phone ? 'normal' : undefined} color={phone ? 'chakra-body-text' : undefined} fontSize={phone ? 'sm' : undefined}>{it.live_path}</Text>
+                </HStack>
+                <HStack spacing="2" flexShrink="0" ms="auto">
+                  <Button size="xs" {...tap} textTransform="none" colorScheme="purple" variant="outline" isDisabled={busy || it.kind === 'patch'} title={it.kind === 'patch' ? 'Merge patches with /wiki-stage-commit' : undefined}
+                    onClick={() => decide('promote', [it])}>Promote</Button>
+                  <Button size="xs" {...tap} textTransform="none" variant="ghost" colorScheme="red" isDisabled={busy} onClick={() => decide('discard', [it])}>Discard</Button>
+                </HStack>
+              </Flex>}>
                 {it.risks?.length > 0 && <Box as="ul" mb="2" ps="4" fontSize="sm" aria-label="Check before promoting">
                   {it.risks.map((r) => <li key={r}>{r}</li>)}
                 </Box>}

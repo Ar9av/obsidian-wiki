@@ -7,7 +7,7 @@ import {
 import { EmptyState } from '@saas-ui/react'
 import { ArrowRight, Globe, Play, Send, Trash2, Upload } from 'lucide-react'
 import { api, go, useVault } from './main.jsx'
-import { Body, CodeBlock, DataTable, ErrorState, Header, Loading, Markdown, Section, nameOf, pageHref, useFetch } from './views.jsx'
+import { Body, CodeBlock, DataTable, ErrorState, Header, Loading, Markdown, Section, nameOf, pageHref, tapTarget, useFetch, usePhone } from './views.jsx'
 import { nextActions } from './lib.js'
 
 // --- inbox: anything dropped here lands in _raw/ for the next ingest -----------
@@ -81,6 +81,7 @@ export function InboxView() {
     refresh()
   }
   const items = inbox.data?.items ?? []
+  const tap = tapTarget(usePhone())
   // Selection holds names; ones that left _raw/ since (ingested, removed) drop out on their own.
   const [picked, setPicked] = useState(new Set())
   const chosen = items.filter((it) => picked.has(it.name)).map((it) => it.name)
@@ -136,7 +137,7 @@ export function InboxView() {
                 </Checkbox>
                 {chosen.length > 0 && <>
                   <IngestButton files={chosen} onDone={() => { setPicked(new Set()); refresh() }} />
-                  <Button size="sm" variant="outline" colorScheme="red" leftIcon={<Trash2 size={14} />} onClick={removeChosen}>Remove selected</Button>
+                  <Button size="sm" {...tap} variant="outline" colorScheme="red" leftIcon={<Trash2 size={14} />} onClick={removeChosen}>Remove selected</Button>
                 </>}
               </HStack>
             )}
@@ -146,7 +147,7 @@ export function InboxView() {
                 it.text && it.name.endsWith('.md') ? <Link href={pageHref(it.path)}>{it.name}</Link> : <Text>{it.name}</Text>,
                 <Text whiteSpace="nowrap" color="muted">{it.size < 1024 ? `${it.size} B` : `${Math.round(it.size / 1024)} KB`}</Text>,
                 <Text whiteSpace="nowrap" color="muted">{it.modified.slice(0, 10)}</Text>,
-                <Button size="xs" variant="ghost" colorScheme="red" leftIcon={<Trash2 size={12} />}
+                <Button size="xs" {...tap} variant="ghost" colorScheme="red" leftIcon={<Trash2 size={12} />}
                   onClick={async () => { if (window.confirm(`Delete ${it.name} from _raw/?`)) { await api.post('/v1/inbox/remove', { name: it.name }); refresh() } }}>Remove</Button>,
               ])} />
             )}
@@ -189,10 +190,11 @@ function IngestButton({ disabled, onDone, files }) {
   const [jobs, reload] = useJobs()
   const running = jobs?.jobs.find((j) => j.task === 'ingest' && j.status === 'running')
   const was = useRef(false)
+  const tap = tapTarget(usePhone())
   useEffect(() => { if (was.current && !running) onDone?.(); was.current = Boolean(running) }, [running])
   if (jobs && !jobs.agent) return <Text fontSize="xs" color="muted" maxW="64">Run <Code fontSize="xs">/wiki-ingest</Code> in your agent to ingest these.</Text>
   return (
-    <Button size="sm" colorScheme="purple" leftIcon={running ? <Spinner size="xs" /> : <Play size={14} />} isDisabled={disabled || Boolean(running)}
+    <Button size="sm" {...tap} colorScheme="purple" leftIcon={running ? <Spinner size="xs" /> : <Play size={14} />} isDisabled={disabled || Boolean(running)}
       onClick={async () => { if (await runJob('ingest', toast, files)) reload() }}>
       {running ? 'Ingesting…' : files ? `Ingest ${files.length} with AI` : 'Ingest now'}
     </Button>
