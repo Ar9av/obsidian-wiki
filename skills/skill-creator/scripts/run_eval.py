@@ -34,6 +34,30 @@ def find_project_root() -> Path:
     return current
 
 
+def _wait_for_output(pipe, timeout: float) -> bool:
+    """Wait up to `timeout` seconds for `pipe` to have data or reach EOF.
+
+    select() only takes sockets on Windows, so peek the pipe there instead.
+    """
+    if sys.platform != "win32":
+        return bool(select.select([pipe], [], [], timeout)[0])
+
+    import _winapi
+    import msvcrt
+
+    handle = msvcrt.get_osfhandle(pipe.fileno())
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if _winapi.PeekNamedPipe(handle, 0)[0]:
+                return True
+        except BrokenPipeError:
+            return True  # writer is gone; the next read returns EOF
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
 def run_single_query(
     query: str,
     skill_name: str,
@@ -107,8 +131,7 @@ def run_single_query(
                         buffer += remaining.decode("utf-8", errors="replace")
                     break
 
-                ready, _, _ = select.select([process.stdout], [], [], 1.0)
-                if not ready:
+                if not _wait_for_output(process.stdout, 1.0):
                     continue
 
                 chunk = os.read(process.stdout.fileno(), 8192)
