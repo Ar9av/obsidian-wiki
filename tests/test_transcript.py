@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -228,3 +229,28 @@ def test_fetch_tool_envelope_and_pagination_markers_are_dropped() -> None:
         ("Sam Ortiz", None, "Good, um, good."),
     ]
     assert "<<" not in render_condensed(t) and "truncated" not in render_condensed(t)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Łukasz Kowalski", "Émile", "Елена Петрова", "Ωμέγα", "王伟", "राहुल", "גל",
+        unicodedata.normalize("NFD", "Zoë Faure"),
+    ],
+)
+def test_speaker_names_outside_a_to_z(name: str) -> None:
+    cue = "00:00:0{}.000 --> 00:00:0{}.000\n{}: {}\n\n"
+    captions = "WEBVTT\n\n" + cue.format(1, 2, "John", "I will send it.") + cue.format(3, 4, name, "Do not.")
+    assert _turns(parse_transcript(captions)) == [("John", 1.0, "I will send it."), (name, 3.0, "Do not.")]
+
+    lines = f"John: Send it?\n{name}: No.\nJohn: Why?\n{name}: Later.\n"
+    assert [t.speaker for t in parse_transcript(lines).turns] == ["John", name, "John", name]
+
+    otter = parse_transcript(f"John  0:05\nReady?\n\n{name}  1:12\nReady.\n")
+    assert _turns(otter) == [("John", 5.0, "Ready?"), (name, 72.0, "Ready.")]
+
+
+@pytest.mark.parametrize("label", ["idea", "идея", "émile", "½ cup", "2"])
+def test_a_label_without_a_leading_capital_is_not_a_speaker(label: str) -> None:
+    captions = f"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n{label}: ship it.\n"
+    assert _turns(parse_transcript(captions)) == [("", 1.0, f"{label}: ship it.")]
