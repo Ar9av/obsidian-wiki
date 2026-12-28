@@ -40,3 +40,12 @@ def test_runs_with_string_eval_ids_keep_their_order(tmp_path: Path) -> None:
     _make_run(tmp_path, "b-empty", {"eval_id": ""})
 
     assert [r["id"] for r in _find_runs(tmp_path)] == ["b-empty", "a-named"]
+
+
+def test_runs_with_mixed_eval_id_types_sort_numbers_then_strings_then_missing(tmp_path: Path) -> None:
+    _make_run(tmp_path, "a-no-metadata", None)
+    _make_run(tmp_path, "b-named", {"eval_id": "login"})
+    _make_run(tmp_path, "c-ten", {"eval_id": 10})
+    _make_run(tmp_path, "d-two", {"eval_id": 2})
+
+    assert [r["id"] for r in _find_runs(tmp_path)] == ["d-two", "c-ten", "b-named", "a-no-metadata"]

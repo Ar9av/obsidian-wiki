@@ -63,8 +63,8 @@ def find_runs(workspace: Path) -> list[dict]:
     """Recursively find directories that contain an outputs/ subdirectory."""
     runs: list[dict] = []
     _find_runs_recursive(workspace, workspace, runs)
-    # Runs without an eval_id (no metadata file) sort after the numbered ones.
-    runs.sort(key=lambda r: (r["eval_id"] is None, r["eval_id"], r["id"]))
+    # Numbered runs first, then string ids, then runs without an eval_id.
+    runs.sort(key=lambda r: (r["eval_id"] is None, isinstance(r["eval_id"], str), r["eval_id"], r["id"]))
     return runs
 
 
