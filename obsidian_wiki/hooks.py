@@ -1,4 +1,4 @@
-"""Install, remove, and inspect the Claude Code session hooks.
+"""Install, remove, and inspect Claude Code session hooks and the optional Pi recap.
 
 Two hooks bracket a session: ``wiki-session-recap.sh`` at SessionStart injects
 the vault's memory, ``wiki-stop-capture.sh`` at Stop nudges a capture. An
@@ -16,6 +16,7 @@ as code, for both hooks, idempotent, and checkable by ``doctor``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -297,3 +298,41 @@ def reachability() -> dict:
             f"(this session's interpreter is {sys.executable})"
         ),
     }
+
+
+def _pi_extension(source: bytes) -> bytes:
+    """Identify unedited installs across upgrades without trusting a marker alone."""
+    digest = hashlib.sha256(source).hexdigest()
+    return f"// Managed by obsidian-wiki, sha256={digest}\n".encode() + source
+
+
+def pi_hook(action: str) -> dict:
+    """Manage the opt-in Pi extension without touching skills or Claude settings."""
+    from .memory_transaction import atomic_bytes
+
+    agent_dir = os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent"
+    path = Path(agent_dir).expanduser() / "extensions" / "obsidian-wiki.js"
+    bundled = _pi_extension(Path(__file__).with_name("pi_recap.js").read_bytes())
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError(f"Refusing to manage a link or non-file at {path}")
+    installed = path.read_bytes() if path.exists() else None
+    if installed is not None and installed != _pi_extension(installed.partition(b"\n")[2]):
+        raise ValueError(f"{path} is modified or belongs to another extension. Preserving it.")
+
+    change = "unchanged"
+    if action == "install" and installed != bundled:
+        if installed is None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as extension:
+                extension.write(bundled)
+            change = "installed"
+        else:
+            atomic_bytes(path, bundled)
+            change = "updated"
+        installed = bundled
+    elif action == "uninstall" and installed is not None:
+        path.unlink()
+        change, installed = "removed", None
+
+    return {"extension": str(path), "registered": installed is not None,
+            "outdated": installed is not None and installed != bundled, "action": change}

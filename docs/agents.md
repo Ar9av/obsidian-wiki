@@ -24,7 +24,7 @@ Each agent has its own convention for discovering skills. Setup symlinks the can
 | **GitHub Copilot (VS Code)** | `.github/copilot-instructions.md` | — | Describe intent in chat |
 | **GitHub Copilot (CLI)** | — | `~/.copilot/skills/` | ✅ `/wiki-ingest`, `/wiki-query`, etc. |
 | **[Kilocode](https://kilo.ai/)** | `AGENTS.md` / `CLAUDE.md` | `.agents/skills/` + `.claude/skills/` | ✅ `/wiki-ingest`, `/wiki-status`, etc. |
-| **[Pi](https://pi.dev)** | `AGENTS.md` | `.agents/skills/` + `~/.agents/skills/` | ✅ `/wiki-ingest`, `/wiki-history-ingest pi`, etc. |
+| **[Pi](https://pi.dev)** | `AGENTS.md` | `.agents/skills/` + `~/.agents/skills/` | ✅ `/skill:wiki-ingest`, `/skill:wiki-history-ingest pi` |
 
 > Slash commands work in Claude Code, Cursor, Windsurf, and most CLI agents. Everywhere else, just describe what you want — the agent matches your intent against the skill descriptions.
 
@@ -137,9 +137,7 @@ cd /path/to/obsidian-wiki && openclaw "set up my wiki"
 
 Reads `AGENTS.md` (walking up from cwd). Discovers skills from `.pi/skills/`, `.agents/skills/`, `~/.pi/agent/skills/`, and `~/.agents/skills/`. Setup installs only into the `.agents` paths: a second copy under `.pi` makes Pi report a skill name collision. Re-running setup removes the unmodified copies older releases put under `.pi`.
 
-```bash
-cd /path/to/obsidian-wiki && pi "set up my wiki"
-# Mine Pi session history:
-/wiki-history-ingest pi
-```
+Run `obsidian-wiki setup` to install the skills. Inside Pi, type `/skill:wiki-query` to search or `/skill:wiki-history-ingest pi` to mine past sessions. Use `/reload` if Pi was open during setup.
+
+For an automatic memory recap at session start, run `obsidian-wiki hooks install --agent pi` in a terminal, then restart Pi or run `/reload`. The [Pi extension](cli.md#pi-session-recap) is opt-in.
 </details>
