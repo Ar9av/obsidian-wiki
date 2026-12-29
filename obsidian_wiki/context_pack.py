@@ -129,6 +129,12 @@ def _unquote(value: str) -> str:
     return value.strip("'\"")
 
 
+#: One item of an inline `[a, b]` list. A comma inside a quoted item does not end it.
+_FLOW_ITEM_RE = re.compile(
+    r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')(?=\s*(?:,|$))|[^,\s][^,]*"""
+)
+
+
 def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
     values: dict[str, Any] = {}
     lines = join_wrapped(frontmatter).splitlines()
@@ -141,7 +147,7 @@ def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
         key, raw = line.split(":", 1)
         key, value = key.strip(), _without_yaml_comment(raw.strip())
         if value.startswith("[") and value.endswith("]"):
-            values[key] = tuple(_unquote(item.strip()) for item in value[1:-1].split(",") if item.strip())
+            values[key] = tuple(_unquote(item.strip()) for item in _FLOW_ITEM_RE.findall(value[1:-1]))
         elif BLOCK_SCALAR_RE.match(value):
             # `title: >-` / `summary: >-` is the page template's own form; the
             # value is on the indented lines below. `>` folds them, `|` keeps them.
@@ -157,7 +163,8 @@ def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
         elif not value:
             children: list[str] = []
             cursor = index + 1
-            while cursor < len(lines) and lines[cursor].startswith((" ", "\t")):
+            # `- ` in the first column is the same list; PyYAML writes it that way.
+            while cursor < len(lines) and lines[cursor].startswith((" ", "\t", "- ")):
                 child = lines[cursor].strip()
                 if child.startswith("- "):
                     item = _unquote(_without_yaml_comment(child[2:].strip()))

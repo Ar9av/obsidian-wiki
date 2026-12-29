@@ -358,6 +358,8 @@ class TestAliases:
         ("aliases: [RAG, Grounded Answers]", ["RAG", "Grounded Answers"]),
         ("aliases: ['RAG', \"Grounded Answers\"]", ["RAG", "Grounded Answers"]),
         ("aliases:\n  - RAG\n  - Grounded Answers", ["RAG", "Grounded Answers"]),
+        ("aliases:\n- RAG\n- Grounded Answers", ["RAG", "Grounded Answers"]),
+        ("aliases: [\"RAG, naive\", Grounded Answers]", ["RAG, naive", "Grounded Answers"]),
         ("aliases: RAG", ["RAG"]),
         ("aliases: []", []),
         ("aliases:", []),
