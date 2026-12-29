@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -36,10 +37,10 @@ _VTT_VOICE_RE = re.compile(r"<v(?:\.[^ >]*)?\s+([^>]+)>(.*?)(?:</v>|$)")
 _TAG_RE = re.compile(r"</?[a-z][^>]*>", re.IGNORECASE)
 _STAMP_PREFIX_RE = re.compile(rf"^\s*[\[(]?({_TIME})[\])]?\s*[-–—]?\s*")
 _SPEAKER_RE = re.compile(
-    r"^\s*(?:\*\*|__)?(?P<name>[A-Z][\w.'’-]*(?:\s+[\w.'’-]+){0,3}?)(?:\*\*|__)?\s*"
-    r"(?:\((?P<paren>[^)]*)\))?\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(?P<text>.*)$"
+    r"^\s*(?:\*\*|__)?(?P<name>\w[\w.'’-]*(?:\s+[\w.'’-]+){0,3}?)(?:\*\*|__)?\s*"
+    r"(?:\((?P<paren>[^)]*)\))?\s*(?:\*\*|__)?\s*[:：]\s*(?:\*\*|__)?\s*(?P<text>.*)$"
 )
-_OTTER_HEADER_RE = re.compile(rf"^\s*(?P<name>[A-Z][\w.'’-]*(?:\s+[\w.'’-]+){{0,3}})\s+(?P<time>{_TIME})\s*$")
+_OTTER_HEADER_RE = re.compile(rf"^\s*(?P<name>\w[\w.'’-]*(?:\s+[\w.'’-]+){{0,3}})\s+(?P<time>{_TIME})\s*$")
 #: Lines a fetching tool wraps around a transcript: ``<<<END TRANSCRIPT>>>``
 #: envelopes and ``(...truncated, N chars remaining ...)`` pagination markers.
 _ENVELOPE_RE = re.compile(r"^\s*(?:<<<.*>>>|\(\.\.\.\s*truncated\b.*\))\s*$", re.IGNORECASE)
@@ -110,18 +111,34 @@ def _clean(text: str) -> str:
     return " ".join(_TAG_RE.sub("", text).split())
 
 
+def _match_name(pattern: re.Pattern, line: str) -> tuple:
+    """(match, name) when *pattern* finds a name a speaker can have; else (None, "").
+
+    A name starts with a capital, or with a letter of a script that has no capitals.
+    The regex ``\\w`` leaves out combining marks, which spell Hindi, Thai and decomposed
+    accents, so it runs on a copy with a letter in the place of each mark.
+    """
+    plain = line if line.isascii() else "".join("a" if unicodedata.category(c).startswith("M") else c for c in line)
+    match = pattern.match(plain)
+    if not match:
+        return None, ""
+    name = line[slice(*match.span("name"))].strip()
+    if not name[0].isalpha() or name[0].title() != name[0]:
+        return None, ""
+    return match, name
+
+
 def _speaker_candidate(line: str) -> tuple:
     """(speaker, text, bold) when *line* opens with a plausible ``Name:``; else ("", line, False)."""
-    match = _SPEAKER_RE.match(line)
+    match, name = _match_name(_SPEAKER_RE, line)
     if not match:
         return "", line, False
-    name = match.group("name").strip()
     if name.lower() in _NOT_SPEAKERS or "://" in line[: match.end("name") + 3]:
         return "", line, False
     if match.group("paren"):
-        name = f"{name} ({match.group('paren').strip()})"
+        name = f"{name} ({line[slice(*match.span('paren'))].strip()})"
     bold = line.lstrip().startswith(("**", "__"))
-    return name, match.group("text").strip(), bold
+    return name, line[match.start("text"):].strip(), bold
 
 
 def _speaker_split(line: str, known: Optional[set] = None) -> tuple:
@@ -182,7 +199,7 @@ def _parse_cues(lines: list, fmt: str) -> list:
 def _parse_lines(lines: list) -> tuple:
     """Speaker-line and Otter formats. Returns (format, turns)."""
     turns: list = []
-    otter = sum(1 for line in lines if _OTTER_HEADER_RE.match(line))
+    otter = sum(1 for line in lines if _match_name(_OTTER_HEADER_RE, line)[0])
     labelled = 0
     counts: dict = {}
     for line in lines:
@@ -197,9 +214,9 @@ def _parse_lines(lines: list) -> tuple:
         if not stripped or stripped.startswith(("#", "---", "|")):
             pending = None if not stripped else pending
             continue
-        header = _OTTER_HEADER_RE.match(line) if otter else None
+        header, name = _match_name(_OTTER_HEADER_RE, line) if otter else (None, "")
         if header:
-            pending = (header.group("name").strip(), _seconds(header.group("time")))
+            pending = (name, _seconds(header.group("time")))
             continue
         start = None
         stamp = _STAMP_PREFIX_RE.match(stripped)
