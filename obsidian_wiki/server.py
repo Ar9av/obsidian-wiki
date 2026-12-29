@@ -43,6 +43,7 @@ from obsidian_wiki.graphrag import query as graph_query
 from obsidian_wiki.staging import StagingError, is_rejected, list_staged, resolve_in_vault
 from obsidian_wiki.lint import lint_vault
 from obsidian_wiki.page_names import page_path, page_stem
+from obsidian_wiki import sections
 from obsidian_wiki import sync as vault_sync
 from obsidian_wiki.sync import _git
 from obsidian_wiki.vault import iter_md, iter_md_under, okignore_patterns, okignored, split_frontmatter
@@ -113,7 +114,8 @@ def search(q: str, limit: int = 8, path_prefix: str = "") -> dict[str, Any]:
     return graph_query(VAULT, q, top_n=limit, path_prefix=path_prefix)
 
 
-def read_page(path: str) -> dict[str, Any]:
+def read_page(path: str, section: str = "", outline: bool = False) -> dict[str, Any]:
+    """One wiki page, or only the part under the heading `section`; `outline` lists the headings instead."""
     target = _resolve(path)
     # Markdown pages only: the vault root can also hold `.env`, `.git/config` (remote
     # tokens) and `.obsidian/plugins/*/data.json` (plugin API keys).
@@ -122,18 +124,33 @@ def read_page(path: str) -> dict[str, Any]:
         raise HTTPException(400, f"not a wiki page: {path}")
     if not target.is_file():
         raise HTTPException(404, f"no such page: {path}")
-    return {"path": path, "markdown": target.read_text(encoding="utf-8")}
+    text = target.read_text(encoding="utf-8")
+    if section:
+        try:
+            text = sections.read_section(text, section)
+        except LookupError as exc:
+            raise HTTPException(404, f"{path}: {exc}") from exc
+        except ValueError as exc:
+            raise HTTPException(400, f"{path}: {exc}") from exc
+    page: dict[str, Any] = {"path": path}
+    if section:  # so a part is never mistaken for the page
+        page["section"] = section
+    if outline:
+        return {**page, "outline": sections.outline(text), "chars": len(text)}
+    return {**page, "markdown": text}
 
 
 MAX_BACKLINKS = 50
 
 
-def read_page_with_backlinks(path: str) -> dict[str, Any]:
-    """Read one wiki page, plus `backlinks`: the pages that link to it."""
+def read_page_with_backlinks(path: str, section: str = "", outline: bool = False) -> dict[str, Any]:
+    """Read one wiki page, plus `backlinks`: the pages that link to it. A part of a page comes without them."""
     from obsidian_wiki.graph_analysis import iter_pages, parse_vault_graph
     from obsidian_wiki.links import PageIndex
 
-    page = read_page(path)
+    page = read_page(path, section, outline)
+    if section or outline:  # asked for less than the page, and the backlinks can outweigh a section
+        return page
     rel = _resolve(path).relative_to(VAULT.resolve()).as_posix()
     rels = [p.relative_to(VAULT).as_posix() for p in iter_pages(VAULT)]
     if rel not in rels:  # `_meta/`, `_raw/`, `index.md`: readable, but not in the graph
@@ -542,8 +559,8 @@ _EDITS = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_worl
 #: (name, function, description, annotations, read-only?)
 _TOOLS = (
     ("memory_search", search, "Search the wiki. Returns ranked pages with summaries and a scope block; pass path_prefix (e.g. projects/acme) to search one folder.", _READS, True),
-    ("memory_read", read_page_with_backlinks, "Read one wiki page as markdown, by vault-relative path. `backlinks` lists the pages that link to it: read those next for wider context.", _READS, True),
-    ("memory_write", write_page, "Write a wiki page. Use category '_raw' for a rough capture.", _OVERWRITES, False),
+    ("memory_read", read_page_with_backlinks, "Read one wiki page as markdown, by vault-relative path. `backlinks` lists the pages that link to it: read those next for wider context. On a long page, outline=true returns only its headings, and section (one of those headings) only that part. Read a page whole before you rewrite it.", _READS, True),
+    ("memory_write", write_page, "Write a wiki page, replacing the whole page if it exists. Use category '_raw' for a rough capture.", _OVERWRITES, False),
     ("memory_write_many", write_pages, "Write up to 50 pages in one call; all are checked first, so a bad one rejects the batch. Run memory_sync once after.", _OVERWRITES, False),
     ("memory_forget", forget_page, "Archive a wiki page (recoverable, not deleted) so it leaves search and the graph. Run memory_sync afterward.", _OVERWRITES, False),
     ("memory_context_pack", context_pack, "Compile a token-bounded context pack on a topic.", _READS, True),
@@ -775,8 +792,8 @@ def http_search(q: str, limit: int = 8, path_prefix: str = "") -> dict[str, Any]
 
 
 @app.get("/v1/pages/{path:path}", dependencies=[Depends(require_key)])
-def http_read(path: str) -> dict[str, Any]:
-    return read_page(path)
+def http_read(path: str, section: str = "", outline: bool = False) -> dict[str, Any]:
+    return read_page(path, section, outline)
 
 
 # Images a page can embed, with the type each is served as. An explicit table, not

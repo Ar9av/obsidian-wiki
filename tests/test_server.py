@@ -835,6 +835,42 @@ def test_memory_read_lists_the_pages_that_link_here(client, tmp_path):
     assert server.read_page_with_backlinks("_raw/draft.md")["backlinks"] == []
 
 
+def test_a_page_can_be_outlined_and_read_by_section(client, tmp_path):
+    import anyio
+
+    server = sys.modules["obsidian_wiki.server"]
+    text = "---\ntitle: g\n---\n# Guide\n\n## Linux\n\n### Setup\n\nmake\n\n## Windows\n\n### Setup\n\nmsi\n"
+    path = "concepts/guide.md"
+    _page(tmp_path, "concepts/other.md", "---\ntitle: o\n---\n[[guide]]\n")
+    (tmp_path / path).write_bytes(text.replace("\n", "\r\n").encode())  # saved on Windows
+    rest = lambda **params: client.get(f"/v1/pages/{path}", params=params)
+
+    assert rest().json() == {"path": path, "markdown": text}
+    assert rest(section="", outline=False).json() == rest().json()
+    outline = {"path": path, "outline": ["# Guide", "## Linux", "### Setup", "## Windows", "### Setup"], "chars": len(text)}
+    section = {"path": path, "section": "Windows#Setup", "markdown": "### Setup\n\nmsi"}
+    assert rest(outline=True).json() == outline
+    assert rest(section="Windows#Setup").json() == section
+    assert rest(section="Linux", outline=True).json() == {
+        "path": path, "section": "Linux", "outline": ["## Linux", "### Setup"], "chars": len("## Linux\n\n### Setup\n\nmake")}
+
+    # A name that fits no heading, or several, is an error that says what to ask for.
+    missing, several = rest(section="Setup on Mac"), rest(section="Setup")
+    assert missing.status_code == 404 and "## Windows" in missing.json()["detail"]
+    assert several.status_code == 400 and "#Guide#Linux#Setup" in several.json()["detail"]
+
+    # The MCP tool: the same, plus backlinks on a whole page only.
+    assert server.read_page_with_backlinks(path) == {"path": path, "markdown": text, "backlinks": ["concepts/other.md"]}
+    assert server.read_page_with_backlinks(path, outline=True) == outline
+    assert server.read_page_with_backlinks(path, section="Windows#Setup") == section
+
+    async def call():
+        return await server.mcp_read.call_tool("memory_read", {"path": path, "section": "Setup on Mac"})
+
+    with pytest.raises(Exception, match="## Windows"):
+        anyio.run(call)
+
+
 def test_read_only_server_does_not_expose_memory_forget(client):
     import anyio
 
@@ -919,9 +955,10 @@ def test_read_refuses_files_that_are_not_wiki_pages(client, tmp_path, path):
     """Keys live next to the pages: `.env`, git remotes, Obsidian plugin settings."""
     (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / path).write_text("OPENAI_API_KEY=sk-test")
-    response = client.get(f"/v1/pages/{path}")
-    assert response.status_code == 400
-    assert "sk-test" not in response.text
+    for params in ({}, {"section": "OPENAI_API_KEY"}, {"outline": True}):
+        response = client.get(f"/v1/pages/{path}", params=params)
+        assert response.status_code == 400
+        assert "sk-test" not in response.text
 
 
 def test_read_accepts_an_uppercase_markdown_extension(client, tmp_path):

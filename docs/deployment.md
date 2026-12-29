@@ -343,6 +343,13 @@ server only your machine can reach, bridge it into `claude_desktop_config.json` 
 
 Ten tools. Six for knowledge — `memory_search`, `memory_read`, `memory_write`, `memory_write_many`, `memory_forget`, `memory_context_pack` — and four for memory proper: `memory_recap`, `memory_profile`, `memory_todo`, and `memory_sync`. A [read-only key](#read-only-access) sees four of them.
 
+`memory_read` returns the whole page and its `backlinks`. When one part of a long page is enough, two arguments, also accepted by `GET /v1/pages/{path}`, shorten the reply:
+
+- `outline: true` returns the page's heading lines and the size of its text (`chars`) instead of the text.
+- `section` returns the text under one heading, subsections included, and repeats the name you gave in `section`. Name it as the outline does, or as the part after `#` in a `[[page#Heading]]` link. If the heading repeats, put its parent first: `Linux#Setup` (`Linux%23Setup` in a URL).
+
+A name that fits no heading is a **404**, one that fits several is a **400**, and both messages list the names to use (the first 50). These replies leave out `backlinks`, and a section comes without the page's frontmatter. `memory_write` replaces the whole page, so read a page whole before changing it.
+
 `memory_write_many` (also `POST /v1/pages/bulk`) takes up to 50 pages in one call, for an agent saving a whole ingest at once. It checks every page first — bad path, two pages with the same target, or an `upsert: false` page that already exists — and rejects the whole batch with nothing written. Call `memory_sync` once afterward instead of once per page.
 
 `memory_forget` takes a page path and moves the page to `_archives/forgotten/<date>/<same path>` instead of deleting it. Search, the graph and lint skip that folder and git keeps it, so restoring is moving the file back. Links to a forgotten page become broken, so call `memory_sync` afterward. `index.md`, `log.md`, `hot.md` and anything under `_`- or `.`-prefixed folders are refused.
@@ -369,7 +376,7 @@ Every route below `/v1` needs `Authorization: Bearer <key>`. `/health` does not.
 |---|---|---|
 | `GET` | `/health` | Liveness; also reports whether the vault directory exists, and `git_sync_ok` when sync is on |
 | `GET` | `/v1/search?q=&limit=&path_prefix=` | Ranked pages with summaries, (optionally one folder via `path_prefix`) from the same GraphRAG index the `wiki-query` skill uses |
-| `GET` | `/v1/pages/{path}` | One page as markdown, by vault-relative path |
+| `GET` | `/v1/pages/{path}?section=&outline=` | One page as markdown, by vault-relative path; optionally one section of it, or only its headings |
 | `GET` | `/v1/assets/{path}` | One image from the vault (png, jpg, gif, webp, avif, bmp, ico, svg), by vault-relative path. A bare file name (`shot.png`) is found anywhere in the vault, like an Obsidian `![[shot.png]]` embed. Other file types and hidden folders are refused. Available to the read-only key |
 | `POST` | `/v1/pages` | `{title, category, content, tags, sources, summary, upsert}` |
 | `POST` | `/v1/pages/bulk` | A JSON array of up to 50 of those objects; all are checked first, so one bad page rejects the batch with nothing written |
