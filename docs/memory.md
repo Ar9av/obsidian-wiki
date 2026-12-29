@@ -128,7 +128,9 @@ Two rules it enforces, both worth repeating:
 
 ## Session lifecycle
 
-Two hooks bracket a session. One injects memory at the start, the other captures it at the end.
+Pi users can opt into a [session recap extension](cli.md#pi-session-recap) with `obsidian-wiki hooks install --agent pi`. It reads memory once per session and leaves capture to the agent.
+
+In Claude Code, the SessionStart hook injects memory and the Stop hook can remind the agent to capture findings.
 
 `obsidian-wiki setup` registers both. To check them, or to wire them up after `setup --no-hooks`:
 

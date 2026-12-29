@@ -277,6 +277,14 @@ Report the results, including the resolved absolute `WRITING_PROFILE` path, and 
 5. Run `codex-history-ingest` to mine their Codex sessions (if they use Codex)
 6. Run `wiki-status` again anytime to check the delta
 
+## Optional Pi session recap
+
+When the user wants a memory recap in Pi, run `obsidian-wiki hooks install --agent pi`
+and verify with `obsidian-wiki hooks status --agent pi`. Pi loads the extension on
+restart or `/reload`. It adds the recap to model requests. Pi already reads skills
+from `~/.agents/skills/` as `/skill:wiki-query` and similar commands.
+Skip the Claude Code Stop hook section for a Pi-only setup.
+
 ## Optional: Install the Stop Hook (Auto-Capture)
 
 Ask the user: **"Want to auto-capture findings at session end?"**

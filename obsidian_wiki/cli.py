@@ -3728,16 +3728,20 @@ def cmd_costs(args: argparse.Namespace) -> int:
 
 
 def cmd_hooks(args: argparse.Namespace) -> int:
-    """Register, remove, or inspect the Claude Code session hooks.
-
-    Replaces the prose procedure in `wiki-setup` that asked the agent to
-    hand-merge JSON — and covered only the Stop hook, so a pip install never
-    got session-start memory injection.
-    """
+    """Register, remove, or inspect session hooks."""
     from obsidian_wiki import hooks as hk
 
     try:
-        if args.hooks_action == "install":
+        if args.agent == "pi":
+            if args.only not in (None, "SessionStart"):
+                raise ValueError("Pi supports only the SessionStart recap")
+            payload = hk.pi_hook(args.hooks_action)
+            state = "registered" if payload["registered"] else "not registered"
+            if payload["outdated"]:
+                state = "outdated, run obsidian-wiki hooks install --agent pi"
+            lines = [f"Pi session recap {state} ({payload['extension']})"]
+            rc = int(args.hooks_action == "status" and (not payload["registered"] or payload["outdated"]))
+        elif args.hooks_action == "install":
             result = hk.install(only=args.only)
             lines = [f"settings: {result['settings']}"]
             lines += [f"  + registered {name}" for name in result["added"]]
@@ -3775,7 +3779,7 @@ def cmd_hooks(args: argparse.Namespace) -> int:
             payload = {"hooks": [e.__dict__ for e in entries], "reachability": reach}
             required = [e for e in entries if e.event not in hk.OPT_IN]
             rc = 0 if all(e.registered for e in required) and reach["reachable"] else 1
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -4509,8 +4513,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     hk = sub.add_parser(
         "hooks",
-        help="register the SessionStart (memory recap), PreCompact and Stop (capture) hooks for Claude Code",
+        help="manage Claude Code hooks or the Pi session recap extension",
     )
+    hk.add_argument("--agent", choices=["claude", "pi"], default="claude",
+                    help="target Claude Code (default) or Pi (session recap only)")
     hk.add_argument("hooks_action", choices=["install", "uninstall", "status"], help="what to do")
     hk.add_argument(
         "--only",

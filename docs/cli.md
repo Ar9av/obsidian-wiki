@@ -57,7 +57,7 @@ Claude Code hooks bracket a session: `wiki-session-recap.sh` at SessionStart inj
 
 A third, `wiki-prompt-recall.sh` at UserPromptSubmit, is opt-in: it adds up to 4 relevant note links with their summaries (about 900 characters) to a prompt, and nothing when no note clearly matches. It runs `obsidian-wiki recall --hook`. `hooks install` never adds it; register it by name.
 
-**`setup` registers both for you.** Pass `--no-hooks` to skip. The commands below are for changing your mind later, or for checking what is wired up.
+**`setup` registers the default Claude Code hooks for you.** Pass `--no-hooks` to skip. The commands below are for changing your mind later, or for checking what is wired up.
 
 | Command | What it does |
 |---|---|
@@ -73,9 +73,23 @@ obsidian-wiki hooks install    # if you ran setup --no-hooks and changed your mi
 
 `hooks status` is the answer to "why is nothing being injected?". Both hooks exit silently on every failure so they can never break a session, which also means a missing registration or an unreachable package is invisible from inside one. `doctor` runs the same check. Set `WIKI_RECAP_DEBUG=1` to have the recap hook explain each silent exit on stderr.
 
+#### Pi session recap
+
+Pi discovers the [shared skills](agents.md) automatically. To also send a memory recap to the model in each session, install the optional extension.
+
+```bash
+obsidian-wiki hooks install --agent pi
+obsidian-wiki hooks status --agent pi
+obsidian-wiki hooks uninstall --agent pi
+```
+
+Restart Pi or run `/reload` after installing or removing the extension. The commands manage only `extensions/obsidian-wiki.js` under `PI_CODING_AGENT_DIR` (default `~/.pi/agent`). Status reports a missing or outdated copy with exit code 1. Rerun install after upgrading to refresh the extension. Local edits and unrelated files are preserved.
+
+Pi needs `obsidian-wiki` on its PATH. At session start the extension runs `memory recap` once, using the session directory for vault resolution and the Git root name or directory name for project scope. The recap goes into outgoing model context and stays out of Pi's session log. Empty results, failures and timeouts leave the context unchanged. The extension supports `WIKI_SESSION_RECAP=off`, `WIKI_RECAP_PROJECT`, `WIKI_RECAP_TIMEOUT`, `WIKI_RECAP_MAX_WORDS` and `WIKI_RECAP_MIN_CONFIDENCE`. It performs no capture or Git sync.
+
 ### Agent rules
 
-Hooks exist for Claude Code only, and the Stop hook only reminds. What makes every agent keep the wiki up to date on its own is a rule in the file it reads in each session: look in the wiki before answering about your work, and save decisions, finished work and fixes as the last step of a task. `setup` adds it by default.
+The Claude Code Stop hook only reminds. A rule in each agent's context file tells it to look in the wiki before answering about your work and save decisions, finished work and fixes at the end of a task. `setup` adds it by default.
 
 | Command | What it does |
 |---|---|
