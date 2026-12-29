@@ -38,7 +38,7 @@ _TAG_RE = re.compile(r"</?[a-z][^>]*>", re.IGNORECASE)
 _STAMP_PREFIX_RE = re.compile(rf"^\s*[\[(]?({_TIME})[\])]?\s*[-–—]?\s*")
 _SPEAKER_RE = re.compile(
     r"^\s*(?:\*\*|__)?(?P<name>\w[\w.'’-]*(?:\s+[\w.'’-]+){0,3}?)(?:\*\*|__)?\s*"
-    r"(?:\((?P<paren>[^)]*)\))?\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(?P<text>.*)$"
+    r"(?:\((?P<paren>[^)]*)\))?\s*(?:\*\*|__)?\s*[:：]\s*(?:\*\*|__)?\s*(?P<text>.*)$"
 )
 _OTTER_HEADER_RE = re.compile(rf"^\s*(?P<name>\w[\w.'’-]*(?:\s+[\w.'’-]+){{0,3}})\s+(?P<time>{_TIME})\s*$")
 #: Lines a fetching tool wraps around a transcript: ``<<<END TRANSCRIPT>>>``

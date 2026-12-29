@@ -250,6 +250,13 @@ def test_speaker_names_outside_a_to_z(name: str) -> None:
     assert _turns(otter) == [("John", 5.0, "Ready?"), (name, 72.0, "Ready.")]
 
 
+def test_a_full_width_colon_ends_a_speaker_name() -> None:
+    lines = "王伟：报告好了吗？\n李娜：还没有。\n王伟：为什么？\n李娜：明天给你。\n"
+    assert [t.speaker for t in parse_transcript(lines).turns] == ["王伟", "李娜", "王伟", "李娜"]
+    captions = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nJohn: Send it.\n\n00:00:03.000 --> 00:00:04.000\n王伟：不要。\n"
+    assert _turns(parse_transcript(captions)) == [("John", 1.0, "Send it."), ("王伟", 3.0, "不要。")]
+
+
 @pytest.mark.parametrize("label", ["idea", "идея", "émile", "½ cup", "2"])
 def test_a_label_without_a_leading_capital_is_not_a_speaker(label: str) -> None:
     captions = f"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n{label}: ship it.\n"
