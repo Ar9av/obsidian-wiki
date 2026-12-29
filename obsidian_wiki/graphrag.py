@@ -45,6 +45,7 @@ _MD_LINK_RE = re.compile(
 )
 
 from obsidian_wiki import clock  # noqa: E402
+from obsidian_wiki.context_pack import _as_tuple, _frontmatter_values  # noqa: E402
 from obsidian_wiki.graph_analysis import (  # noqa: E402
     SKIP_DIRS,
     SKIP_ROOT_FILES,
@@ -99,7 +100,7 @@ def build_index(vault: Path) -> dict[str, dict]:
     """Build a lightweight index dict from vault frontmatter and wikilinks.
 
     Returns:
-        {slug: {title, tags, summary, category, tier, out_links, in_links, path}}
+        {slug: {title, aliases, tags, summary, category, tier, out_links, in_links, path}}
     """
     pages: dict[str, dict] = {}
 
@@ -139,8 +140,14 @@ def build_index(vault: Path) -> dict[str, dict]:
         if m:
             tier = m.group(1).strip()
 
+        values = _frontmatter_values(front) if "aliases:" in front else {}
+        aliases = [a for a in _as_tuple(values.get("aliases", ())) if a not in ("null", "~")]
+        if values.get("redirects_to"):
+            aliases = []  # a wiki-dedup stub: its names now belong to the page it points to
+
         pages[slug] = {
             "title": title or page.stem,
+            "aliases": aliases,
             "tags": tags,
             "summary": summary,
             "category": category,
@@ -195,7 +202,8 @@ _TIER_WEIGHT = {"core": 1.3, "supporting": 1.0, "peripheral": 0.7}
 def _score(slug: str, entry: dict, terms: list[str], pairs: frozenset[str] = frozenset()) -> float:
     """`pairs` are the terms cut from a longer CJK run. They count half, since one word yields several."""
     score = 0.0
-    title_lower = entry["title"].lower()
+    # An alias is another title for the page, so it weighs the same as one.
+    names_lower = [name.lower() for name in (entry["title"], *entry["aliases"])]
     summary_lower = entry["summary"].lower()
     tags_lower = [t.lower() for t in entry["tags"]]
     for term in terms:
@@ -209,9 +217,9 @@ def _score(slug: str, entry: dict, terms: list[str], pairs: frozenset[str] = fro
         prefix = "" if CJK_RE.match(t) else rf"(?:\b|(?<=[{CJK_CHARS}]))"
         pattern = re.compile(prefix + re.escape(t))
         weight = 0.5 if term in pairs else 1.0
-        if t == slug or t == title_lower:
+        if t == slug or t in names_lower:
             score += 10.0 * weight
-        elif pattern.search(title_lower):
+        elif any(pattern.search(name) for name in names_lower):
             score += 6.0 * weight
         elif any(pattern.search(tag) for tag in tags_lower):
             score += 4.0 * weight
@@ -442,12 +450,26 @@ def _outgoing_from_index(index: dict[str, dict]) -> dict[str, list[str]]:
     return {slug: list(entry["out_links"]) for slug, entry in index.items()}
 
 
+def _page_named(index: dict[str, dict], name: str) -> str | None:
+    """The one page titled `name`, else the one page with that alias. None when several share it."""
+    wanted = name.casefold()
+    for names in (lambda e: [e["title"]], lambda e: e["aliases"]):
+        hits = [slug for slug, entry in index.items() if wanted in (n.casefold() for n in names(entry))]
+        if hits:
+            return hits[0] if len(hits) == 1 else None
+    return None
+
+
 def _resolve_page(index: dict[str, dict], term: str) -> str | None:
-    """Resolve a free-text page reference to a slug, falling back to ranking."""
-    for candidate in (term, term.strip().strip("`\"'.,")):
+    """Resolve a free-text page reference to a slug: file name, title, alias, then ranking."""
+    bare = term.strip().strip("`\"'.,")
+    for candidate in (term, bare):
         slug = _node_for(index, candidate)
         if slug in index:
             return slug
+    named = _page_named(index, bare)
+    if named:
+        return named
     cands = rank_candidates(index, [term], top_n=1)
     return cands[0]["slug"] if cands else None
 
@@ -665,21 +687,18 @@ def query(
     god_relevant = [
         index[s]["path"] for s in god_slugs
         if s in retrievable
-        and any(t in index[s]["title"].lower() or t in " ".join(index[s]["tags"]).lower() for t in term_set)
+        and any(
+            any(t in name.lower() for name in (index[s]["title"], *index[s]["aliases"]))
+            or t in " ".join(index[s]["tags"]).lower()
+            for t in term_set
+        )
     ][:5]
 
     path_result: list[str] = []
     if answer_type == "path" and len(terms) >= 2:
-        src_slug = _node_for(index, terms[0])
-        tgt_slug = _node_for(index, terms[1])
-        # Try to find slugs by scoring if exact match fails
-        if src_slug not in index:
-            cands = rank_candidates(index, [terms[0]], top_n=1)
-            src_slug = cands[0]["slug"] if cands else src_slug
-        if tgt_slug not in index:
-            cands = rank_candidates(index, [terms[1]], top_n=1)
-            tgt_slug = cands[0]["slug"] if cands else tgt_slug
-        raw_path = find_path(index, src_slug, tgt_slug)
+        src_slug = _resolve_page(index, terms[0])
+        tgt_slug = _resolve_page(index, terms[1])
+        raw_path = find_path(index, src_slug, tgt_slug) if src_slug and tgt_slug else None
         if raw_path:
             path_result = [index[s]["path"] for s in raw_path if s in index]
 
@@ -725,6 +744,8 @@ def query(
             {
                 "page": c["page"],
                 "title": c["title"],
+                # Says why the page came back when the question used its other name.
+                **({"aliases": index[c["slug"]]["aliases"]} if index[c["slug"]]["aliases"] else {}),
                 "score": round(c["score"], 2),
                 "summary": c["summary"],
                 "tier": c["tier"],

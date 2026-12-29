@@ -334,6 +334,114 @@ class TestQuery:
 
 
 # ---------------------------------------------------------------------------
+# Aliases: a page answers to its other names
+# ---------------------------------------------------------------------------
+
+def _raw_page(vault: Path, name: str, front: str, body: str = "") -> None:
+    (vault / f"{name}.md").write_text(f"---\n{front}\n---\n{body}\n", encoding="utf-8")
+
+
+@pytest.fixture
+def alias_vault(vault):
+    _raw_page(vault, "retrieval-augmented-generation",
+              "title: Retrieval Augmented Generation\naliases:\n  - RAG\n  - Grounded Answers\n"
+              "summary: Fetch documents before answering.\ncategory: concepts",
+              "[[vector-store]]")
+    _page(vault, "vector-store", title="Vector Store", summary="Nearest neighbour lookup.",
+          links=["prompt-caching", "retrieval-augmented-generation"])
+    _page(vault, "prompt-caching", title="Prompt Caching", summary="Reuse a prefix.")
+    return vault
+
+
+class TestAliases:
+    @pytest.mark.parametrize("front,expected", [
+        ("aliases: [RAG, Grounded Answers]", ["RAG", "Grounded Answers"]),
+        ("aliases: ['RAG', \"Grounded Answers\"]", ["RAG", "Grounded Answers"]),
+        ("aliases:\n  - RAG\n  - Grounded Answers", ["RAG", "Grounded Answers"]),
+        ("aliases: RAG", ["RAG"]),
+        ("aliases: []", []),
+        ("aliases:", []),
+        ("aliases: null", []),
+        ("tags: [llm]", []),
+    ])
+    def test_index_reads_aliases(self, vault, front, expected):
+        _raw_page(vault, "p", f"title: P\n{front}")
+        assert build_index(vault)["p"]["aliases"] == expected
+
+    @pytest.mark.parametrize("question", ["RAG", "rag", "What is RAG?", "grounded answers"])
+    def test_query_finds_page_by_alias(self, alias_vault, question):
+        found = query(alias_vault, question)["candidates"]
+        assert [c["page"] for c in found] == ["retrieval-augmented-generation.md"]
+        assert found[0]["aliases"] == ["RAG", "Grounded Answers"]
+
+    def test_exact_alias_outranks_partial_title(self, alias_vault):
+        # A core page beats a partial match on the aliased one: only the exact name puts that one first.
+        _page(alias_vault, "rag-evaluation", title="RAG Evaluation", summary="Scoring answers.", tier="core")
+        found = query(alias_vault, "RAG")["candidates"]
+        assert [c["page"] for c in found] == ["retrieval-augmented-generation.md", "rag-evaluation.md"]
+
+    def test_merged_page_outranks_its_redirect_stub(self, alias_vault):
+        # What wiki-dedup leaves behind: the old title is an alias of the page that
+        # was kept, and an empty stub stays at the old path.
+        _raw_page(alias_vault, "grounded-answers",
+                  'title: Grounded Answers\nredirects_to: "[[retrieval-augmented-generation]]"\naliases: []')
+        found = query(alias_vault, "Grounded Answers")["candidates"]
+        assert found[0]["page"] == "retrieval-augmented-generation.md"
+
+    def test_alias_kept_by_a_redirect_stub_names_the_merged_page(self, alias_vault):
+        # wiki-dedup copies the old page's own aliases to the kept page and leaves them on the stub.
+        _raw_page(alias_vault, "grounded-answers",
+                  'title: Old Page\nredirects_to: "[[retrieval-augmented-generation]]"\naliases: [RAG]')
+        _page(alias_vault, "rag-evaluation", title="RAG Evaluation", tier="core")
+        for i in range(20):
+            _page(alias_vault, f"run-{i}", title=f"Run {i}", links=["rag-evaluation"])
+        graph = query(alias_vault, "what breaks if I delete RAG")["graph"]
+        assert graph["seed"] == "retrieval-augmented-generation"
+
+    def test_alias_matches_at_word_starts_only(self, alias_vault):
+        assert query(alias_vault, "swers")["candidates"] == []
+
+    def test_path_question_accepts_an_alias(self, alias_vault):
+        answer = query(alias_vault, "how is RAG connected to Prompt Caching?")
+        assert answer["path"] == ["retrieval-augmented-generation.md", "vector-store.md", "prompt-caching.md"]
+
+    def test_impact_question_accepts_an_alias(self, alias_vault):
+        graph = query(alias_vault, "what breaks if I delete RAG")["graph"]
+        assert graph["seed"] == "retrieval-augmented-generation"
+        assert graph["direct_dependents"] == ["vector-store"]
+
+    def test_subject_prefers_the_exact_alias_over_a_partial_title(self, alias_vault):
+        # A well-linked core page scores above an exact name in plain ranking.
+        _page(alias_vault, "rag-evaluation", title="RAG Evaluation", tier="core",
+              links=["vector-store", "prompt-caching", "retrieval-augmented-generation"])
+        for i in range(20):
+            _page(alias_vault, f"run-{i}", title=f"Run {i}", links=["rag-evaluation"])
+        graph = query(alias_vault, "what breaks if I delete RAG")["graph"]
+        assert graph["seed"] == "retrieval-augmented-generation"
+
+    def test_subject_prefers_the_page_titled_so(self, alias_vault):
+        _page(alias_vault, "notes-2024", title="RAG", summary="The page called RAG.", tier="core")
+        graph = query(alias_vault, "what breaks if I delete RAG")["graph"]
+        assert graph["seed"] == "notes-2024"
+
+    def test_subject_with_a_shared_alias_falls_back_to_ranking(self, alias_vault):
+        _raw_page(alias_vault, "a-rag-cloth", "title: Cleaning Cloth\naliases: [RAG]\ntier: peripheral")
+        graph = query(alias_vault, "what breaks if I delete RAG")["graph"]
+        assert graph["seed"] == "retrieval-augmented-generation"
+
+    def test_hub_is_relevant_by_its_alias(self, alias_vault):
+        assert query(alias_vault, "RAG")["god_nodes_relevant"] == ["retrieval-augmented-generation.md"]
+
+    def test_hub_match_does_not_span_title_and_tag(self, vault):
+        _page(vault, "a", title="Vector", tags=["store"], links=["b"])
+        _page(vault, "b", title="Other")
+        assert query(vault, "what breaks if I delete vector store")["god_nodes_relevant"] == []
+
+    def test_page_without_aliases_keeps_its_payload(self, simple_vault):
+        assert all("aliases" not in c for c in query(simple_vault, "transformer")["candidates"])
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
