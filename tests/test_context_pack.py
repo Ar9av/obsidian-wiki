@@ -106,6 +106,34 @@ Body.
     assert page.tags == ("web-capture",)
 
 
+def test_load_pages_reads_lists_that_start_in_the_first_column(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    write_note(vault, "note.md", "---\ntitle: Note\naliases:\n- RAG\n- \"a: b\"\ntags:\n- x\nsummary: Short.\n---\nBody.\n")
+    page = load_pages(vault)[0]
+    assert (page.aliases, page.tags, page.summary) == (("RAG", "a: b"), ("x",), "Short.")
+
+
+@pytest.mark.parametrize("indent", ["", "  "])
+def test_public_only_hides_private_pages_however_the_tags_are_indented(tmp_path: Path, indent: str) -> None:
+    vault = tmp_path / "vault"
+    write_note(vault, "private.md", f"---\ntitle: Private\ntags:\n{indent}- visibility/pii\n---\nBody.\n")
+    assert load_pages(vault, public_only=True) == []
+
+
+@pytest.mark.parametrize("inline,expected", [
+    ('["A, B", C]', ("A, B", "C")),
+    ("['It''s, ok', D]", ("It's, ok", "D")),
+    (r'["a \", b", c]', ('a ", b', "c")),
+    ("[Rock 'n' Roll, Don't stop, x]", ("Rock 'n' Roll", "Don't stop", "x")),
+    ("['tis, open]", ("tis", "open")),
+    ("[a, , b,]", ("a", "b")),
+])
+def test_inline_lists_split_only_on_commas_outside_quotes(tmp_path: Path, inline: str, expected: tuple) -> None:
+    vault = tmp_path / "vault"
+    write_note(vault, "note.md", f"---\ntitle: Note\naliases: {inline}\n---\nBody.\n")
+    assert load_pages(vault)[0].aliases == expected
+
+
 def test_load_pages_skips_control_and_staging_paths(tmp_path: Path) -> None:
     vault = tmp_path / "vault"
     for relative, text in (("AGENTS.md", "# Instructions\n"), ("hot.md", "# Hot\n"), ("_raw/draft.md", "# Draft\n"), ("_staging/review.md", "# Review\n"), ("_archives/old.md", "# Old\n"), ("AI/kept.md", "# Kept\n\nUseful knowledge.\n")):
