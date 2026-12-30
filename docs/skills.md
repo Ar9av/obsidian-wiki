@@ -29,6 +29,7 @@ You need three skills to get value from the vault. Everything else on this page 
 | `wiki-ingest` | The catch-all. Distills documents, PDFs, chat exports, logs, images, and URLs into wiki pages. Meeting transcripts and voice notes (VTT, SRT, Granola / Wispr Flow / Otter exports) get a dedicated branch: one meeting page, then decisions, customer quotes and commitments spread to the entity, project and playbook pages they belong on | `/wiki-ingest` |
 | `wiki-capture` | Save the current conversation as a wiki note; `--quick` stages findings to `_raw/` in under 60 seconds | `/wiki-capture` |
 | `wiki-update` | Sync the current project's knowledge into the vault — works from any repo | `/wiki-update` |
+| `code-understand` | Map the load-bearing files, symbols and callers of an unfamiliar codebase before changing it | `/code-understand` |
 | `wiki-research` | Autonomous multi-round web research, filed straight into the vault | `/wiki-research [topic]` |
 | `wiki-history-ingest` | Unified router for agent history ingest | `/wiki-history-ingest <agent>` |
 | `claude-history-ingest` | Mine `~/.claude` conversations and memories (Claude Code + desktop) | `/claude-history-ingest` |

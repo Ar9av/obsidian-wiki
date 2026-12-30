@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" width="800" height="240">
+  <title>The obsidian-wiki loop: feed, compile, ask, keep honest</title>
+  <style>.h{font:22px Georgia,'Times New Roman',serif;fill:#e6e8e3}.c{font:15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#a2aaa4}.n{font:italic 15px Georgia,'Times New Roman',serif;fill:#a2aaa4}</style>
+  <path d="M8 16H192" stroke="#343a36"/>
+  <text class="h" x="8" y="52">Feed</text>
+  <text class="c" x="8" y="88">/wiki-capture</text>
+  <text class="c" x="8" y="114">/wiki-ingest</text>
+  <text class="c" x="8" y="140">/wiki-update</text>
+  <path d="M208 16H392" stroke="#343a36"/>
+  <text class="h" x="208" y="52">Compile</text>
+  <text class="c" x="208" y="88">merged, not appended</text>
+  <text class="c" x="208" y="114">[[wikilinks]]</text>
+  <text class="c" x="208" y="140">changes only</text>
+  <path d="M408 16H592" stroke="#343a36"/>
+  <text class="h" x="408" y="52">Ask</text>
+  <text class="c" x="408" y="88">/wiki-query</text>
+  <text class="c" x="408" y="114">/wiki-narrate</text>
+  <text class="c" x="408" y="140">/wiki-digest</text>
+  <path d="M608 16H792" stroke="#343a36"/>
+  <text class="h" x="608" y="52">Keep honest</text>
+  <text class="c" x="608" y="88">/wiki-lint</text>
+  <text class="c" x="608" y="114">/wiki-dedup</text>
+  <text class="c" x="608" y="140">/cross-linker</text>
+  <path d="M708 164V188H12V166M7 173L12 165L17 173" fill="none" stroke="#6fb58c" stroke-width="1.5"/>
+  <text class="n" x="360" y="220" text-anchor="middle">Every session starts from what the last one left behind</text>
+</svg>
