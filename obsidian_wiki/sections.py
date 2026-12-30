@@ -64,13 +64,23 @@ def _loose(heading: str) -> str:
     return _norm_anchor(_fold(heading))
 
 
-def _named(found: list[Section], wanted: str, key: Callable[[str], str]) -> list[Section]:
-    """The sections `wanted` names: `#A#B` is a path from the top of the page, `B` or `A#B` the end of one."""
+def _named(found: list[Section], wanted: str, key: Callable[[str], str], line: bool) -> list[Section]:
+    """The sections `wanted` names: `#A#B` is a path from the top of the page, `B` or `A#B` the end of one.
+
+    A heading may itself start with "#". `line` says the name came as `outline` writes it
+    (`## #1`), so its "#" belongs to the heading and is never read as "from the top".
+    """
     paths = [[key(heading) for heading in section.path] for section in found]
-    from_top = [s for s, path in zip(found, paths) if "#" + "#".join(path) == wanted]
-    end = wanted.lstrip("#")
-    if from_top or not end:
+    from_top = [] if line else [s for s, path in zip(found, paths) if "#" + "#".join(path) == wanted]
+    if from_top:
         return from_top
+    own_hash = [
+        s for s, path in zip(found, paths)
+        if any(heading.startswith("#") and "#".join(path[k:]) == wanted for k, heading in enumerate(path))
+    ]
+    end = wanted.lstrip("#")
+    if own_hash or not end:
+        return own_hash
     return [s for s, path in zip(found, paths) if any("#".join(path[k:]) == end for k in range(len(path)))]
 
 
@@ -90,9 +100,10 @@ def read_section(text: str, name: str) -> str:
     found = _sections(text)
     asked = re.sub(r"^\s*#{1,6}\s+", "", name)  # `## Setup`, as `outline` writes it
     # As written first: without its punctuation `C++` is also `C` and `C#`.
-    hits = _named(found, _fold(asked), _fold)
+    line = asked != name
+    hits = _named(found, _fold(asked), _fold, line)
     if not hits and not asked.split("#")[-1].lstrip().startswith("^"):  # a block id is not a heading
-        hits = _named(found, "#".join(map(_loose, asked.split("#"))), _loose)
+        hits = _named(found, "#".join(map(_loose, asked.split("#"))), _loose, line)
     if not hits:
         listed = "the headings are:\n" + _listed(outline(text)) if found else "the page has no headings"
         raise LookupError(f'no section "{name}"; {listed}')
