@@ -11,7 +11,6 @@
 
 <p align="center">
   <a href="https://pypi.org/project/obsidian-wiki/"><img src="https://img.shields.io/pypi/v/obsidian-wiki?color=blue" alt="PyPI" /></a>
-  <a href="https://deepwiki.com/Ar9av/obsidian-wiki"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki" /></a>
   <a href="https://github.com/ar9av/obsidian-wiki/pulls"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome" /></a>
   <a href="https://x.com/_ar9av"><img src="https://img.shields.io/badge/@__ar9av-black?logo=x&logoColor=white" alt="X" /></a>
   <a href="https://discord.gg/FH2PRX754c"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>
@@ -71,7 +70,7 @@ Plugin 裡的 skill 會加上命名空間（`/obsidian-wiki:wiki-ingest`），�
 ## 你實際會做的事
 
 <p align="center">
-  <img width="760" alt="循環：餵養它、編譯成互相連結的頁面、向它提問、保持正確；每個 session 都從上一次留下的地方開始" src="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/assets/loop.svg" />
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/assets/loop-dark.svg"><img width="800" alt="循環：餵養它、編譯成互相連結的頁面、向它提問、保持正確；每個 session 都從上一次留下的地方開始" src="https://raw.githubusercontent.com/Ar9av/obsidian-wiki/main/assets/loop.svg" /></picture>
 </p>
 
 **先從三個開始。** `/wiki-setup` 執行一次，`/wiki-capture` 把剛想通的事存起來，`/wiki-query` 把它找回來。以下其他功能，需要時再用。
@@ -111,7 +110,7 @@ obsidian-wiki sessions-query "the auth bug with the weird retry loop"
 /wiki-status          # 已匯入什麼、還有什麼待處理、樞紐頁面在哪
 ```
 
-全部 39 個 skill 請見 **[Skills Reference](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/skills.md)**（英文）
+全部 42 個 skill 請見 **[Skills Reference](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/skills.md)**（英文）
 
 ## 看見它
 
@@ -263,7 +262,7 @@ memory.recap()                       # 在 session 開始時注入
 | | |
 |---|---|
 | **[Installation](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/installation.md)** | pip、clone、由 agent 設定、多個 vault |
-| **[Skills Reference](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/skills.md)** | 全部 39 個 skill 與其 slash command |
+| **[Skills Reference](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/skills.md)** | 全部 42 個 skill 與其 slash command |
 | **[Agent Compatibility](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/agents.md)** | 完整相容性表格與各 agent 手動設定 |
 | **[CLI Reference](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/cli.md)** | 每一個 `obsidian-wiki` 子命令 |
 | **[Configuration](https://github.com/Ar9av/obsidian-wiki/blob/main/docs/configuration.md)** | 設定變數、QMD 語意搜尋、`_raw/` 暫存區、GitHub 同步 |
