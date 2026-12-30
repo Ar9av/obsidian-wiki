@@ -6,7 +6,7 @@ Everything beyond the [README](../README.md) landing page.
 |---|---|
 | [Installation](installation.md) | pip, git clone, agent-driven setup, Skills CLI, multiple vaults |
 | [Agent Compatibility](agents.md) | The full agent matrix and per-agent manual setup |
-| [Skills Reference](skills.md) | All 39 skills, what each does, and its slash command |
+| [Skills Reference](skills.md) | All 42 skills, what each does, and its slash command |
 | [CLI Reference](cli.md) | Every `obsidian-wiki` subcommand ([繁體中文: context packs](cli.zh-TW.md)) |
 | [Configuration](configuration.md) | Every config variable, QMD semantic search, `_raw/` staging, GitHub sync |
 | [Architecture](architecture.md) | The four ingest stages, vault structure, what we added to Karpathy's pattern |
