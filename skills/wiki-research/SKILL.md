@@ -96,10 +96,12 @@ backends:
     env_key: ""
     output: text
 
-  - name: keenable-search          # hosted, no account needed; rate limited per IP
+  # --- free / hosted ---
+  # Queries go to Keenable's servers, which log them. Leave this row out for private topics.
+  - name: keenable-search          # no account or key; rate limited per IP
     binary: keenable
     invoke: "keenable search '{query}'"
-    when_to_use: any search query — ranked results with URLs and page snippets, alongside WebSearch
+    when_to_use: Round 2 gap-fill queries — ranked results with URLs and page snippets
     cost_tier: free
     env_key: ""
     output: text
