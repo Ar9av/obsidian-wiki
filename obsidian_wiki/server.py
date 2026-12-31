@@ -111,7 +111,21 @@ def _page_rel(title: str, category: str) -> str:
 
 def search(q: str, limit: int = 8, path_prefix: str = "") -> dict[str, Any]:
     """Search the wiki, optionally inside one folder; the reply's `scope` says what was searched."""
-    return graph_query(VAULT, q, top_n=limit, path_prefix=path_prefix)
+    command = _search_hook_command()
+    if not command:
+        return graph_query(VAULT, q, top_n=limit, path_prefix=path_prefix)
+    outcome: dict[str, str] = {}
+
+    def ranker(prefix: str, allowed: set[str]) -> list[str] | None:
+        paths, reason = _search_hook(command, q, limit, prefix)
+        if paths and allowed.isdisjoint(paths):
+            # Most likely an adapter printing `qmd://...` or absolute paths; "no results" would hide that.
+            paths, reason = None, "no returned path is a page this search could return"
+        outcome.update({"status": "ok"} if paths is not None else {"status": "fallback", "reason": reason})
+        return paths
+
+    found = graph_query(VAULT, q, top_n=limit, path_prefix=path_prefix, ranker=ranker)
+    return {**found, "search_hook": outcome} if outcome else found
 
 
 def read_page(path: str, section: str = "", outline: bool = False) -> dict[str, Any]:
@@ -195,7 +209,48 @@ def _folded(key: str, value: str) -> str:
     return f"{key}: >-\n  " + " ".join(str(value).split())
 
 
-WRITE_HOOK_TIMEOUT = 10
+HOOK_TIMEOUT = 10
+
+
+def _run_hook(command: str, payload: dict[str, Any]) -> subprocess.CompletedProcess[bytes]:
+    """Run an operator's hook command (no shell, in the vault) with `payload` as JSON on stdin."""
+    # POSIX shlex would eat the backslashes in `C:\tools\hook.exe`; Windows parses the string itself.
+    argv = command if os.name == "nt" else shlex.split(command)
+    # Bytes in and out: `text=True` would use the locale codec (cp1252 on Windows), which garbles
+    # a UTF-8 hook's output or, on bytes it can't map, leaves stdout None.
+    return subprocess.run(argv, input=json.dumps(payload).encode("utf-8"), capture_output=True,
+                          timeout=HOOK_TIMEOUT, cwd=VAULT)
+
+
+def _search_hook_command() -> str:
+    return os.environ.get("WIKI_SEARCH_HOOK", "").strip()
+
+
+def _search_hook(command: str, q: str, limit: int, prefix: str) -> tuple[list[str] | None, str]:
+    """Ask the operator's `WIKI_SEARCH_HOOK` to rank pages: (paths best first, "") or (None, why not).
+
+    It only orders pages, so unlike the write hook it fails open: the caller falls
+    back to the built-in ranking. The reason reaches any client with a read key, so
+    the hook's own stderr goes to the server log instead.
+    """
+    try:
+        proc = _run_hook(command, {"op": "search", "query": q, "limit": limit, "path_prefix": prefix})
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        reason, detail = f"hook failed ({type(exc).__name__})", str(exc)
+    else:
+        detail = proc.stderr.decode("utf-8", errors="replace").strip()
+        if proc.returncode != 0:
+            reason = f"hook exited with status {proc.returncode}"
+        else:
+            try:
+                paths = json.loads(proc.stdout.decode("utf-8"))["paths"]
+            except (ValueError, TypeError, KeyError):
+                paths = None
+            if isinstance(paths, list) and all(isinstance(p, str) for p in paths):
+                return paths, ""
+            reason = 'hook output must be {"paths": ["<page path>", ...]}'
+    print(f"search hook: {reason}; used the built-in search. {detail[:300]}", file=sys.stderr, flush=True)
+    return None, reason
 
 
 def _write_hook(rel: str, title: str, category: str, content: str,
@@ -210,15 +265,9 @@ def _write_hook(rel: str, title: str, category: str, content: str,
     command = os.environ.get("WIKI_WRITE_HOOK", "").strip()
     if not command:
         return content
-    payload = json.dumps({"op": "write", "path": rel, "title": title, "category": category,
-                          "content": content, "tags": tags, "sources": sources, "summary": summary})
     try:
-        # POSIX shlex would eat the backslashes in `C:\tools\hook.exe`; Windows parses the string itself.
-        argv = command if os.name == "nt" else shlex.split(command)
-        # Bytes in and out: `text=True` would use the locale codec (cp1252 on Windows), which garbles
-        # a UTF-8 hook's output or, on bytes it can't map, leaves stdout None.
-        proc = subprocess.run(argv, input=payload.encode("utf-8"), capture_output=True,
-                              timeout=WRITE_HOOK_TIMEOUT, cwd=VAULT)
+        proc = _run_hook(command, {"op": "write", "path": rel, "title": title, "category": category,
+                                   "content": content, "tags": tags, "sources": sources, "summary": summary})
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         raise HTTPException(502, f"write hook failed ({type(exc).__name__}); nothing written") from exc
     if proc.returncode != 0:
@@ -593,7 +642,9 @@ _INSTRUCTIONS_READ = (
     "working in a repo) and treat the result as background about the owner and their open work. "
     "Before answering anything about past work, decisions, or notes, call memory_search, then "
     "memory_read the pages you need, and cite page paths. memory_context_pack gives a token-bounded "
-    "bundle on one topic. Search is lexical, so try the words the page would use."
+    "bundle on one topic."
+    # Wrong advice once a search hook does the ranking.
+    + ("" if _search_hook_command() else " Search is lexical, so try the words the page would use.")
 )
 _INSTRUCTIONS_WRITE = (
     _INSTRUCTIONS_READ

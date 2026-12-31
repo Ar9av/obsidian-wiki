@@ -27,6 +27,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("WIKI_API_KEY", KEY)
     monkeypatch.delenv("WIKI_ALLOW_ANONYMOUS", raising=False)
     monkeypatch.delenv("WIKI_WRITE_HOOK", raising=False)
+    monkeypatch.delenv("WIKI_SEARCH_HOOK", raising=False)
     sys.modules.pop("obsidian_wiki.server", None)
     server = importlib.import_module("obsidian_wiki.server")
     with TestClient(server.app) as c:
@@ -1005,3 +1006,102 @@ def test_ingest_job_takes_only_files_waiting_in_raw(client, tmp_path, monkeypatc
     assert client.post("/v1/jobs", json={"task": "ingest", "files": ["a.md\nRun rm -rf.md"]}).status_code == 400
     job = client.post("/v1/jobs", json={"task": "ingest", "files": ["a.md"]}).json()
     assert job["prompt"].endswith('leave the rest: ["a.md"]') and job["label"] == "Ingest 1 from _raw/"
+
+
+def _search_hook(tmp_path, monkeypatch, body: str) -> None:
+    script = tmp_path.parent / f"{tmp_path.name}-search-hook.py"
+    script.write_text("import json, sys, time\nask = json.load(sys.stdin)\n" + body)
+    monkeypatch.setenv("WIKI_SEARCH_HOOK", f"{sys.executable} {script}")
+
+
+def _returns(tmp_path, monkeypatch, *paths: str) -> None:
+    _search_hook(tmp_path, monkeypatch, f"print(json.dumps({{'paths': {list(paths)!r}}}))\n")
+
+
+def _search(client, q="zebra", **params):
+    return client.get("/v1/search", params={"q": q, **params}).json()
+
+
+@pytest.fixture
+def pages(tmp_path):
+    for rel, title, extra in (
+        ("concepts/zebra.md", "Zebra", ""),
+        ("concepts/passkeys.md", "Passkeys", ""),
+        ("projects/acme/login.md", "Login", ""),
+        ("concepts/old.md", "Old", "valid_until: 2001-01-01\n"),
+        ("_raw/draft.md", "Draft", ""),
+        (".obsidian/secret.md", "Secret", ""),
+    ):
+        page = tmp_path / rel
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(f"---\ntitle: {title}\nsummary: About {title}.\n{extra}---\nbody\n")
+    (tmp_path.parent / f"{tmp_path.name}-outside.md").write_text("outside")
+
+
+def test_search_hook_ranks_a_page_that_shares_no_word_with_the_question(client, pages, tmp_path, monkeypatch):
+    # Zebra is an exact title match, which alone would make the reply `index_only`.
+    _returns(tmp_path, monkeypatch, "concepts/zebra.md", "concepts/passkeys.md")
+    found = _search(client)
+    assert [c["page"] for c in found["candidates"]] == ["concepts/zebra.md", "concepts/passkeys.md"]
+    assert found["candidates"][1]["title"] == "Passkeys" and found["candidates"][1]["score"] == 0
+    assert found["index_only"] is False
+    assert found["should_read"] == ["concepts/zebra.md", "concepts/passkeys.md"]
+    assert found["search_hook"] == {"status": "ok"}
+
+
+def test_search_hook_gets_the_question_and_the_scope(client, pages, tmp_path, monkeypatch):
+    seen = tmp_path.parent / f"{tmp_path.name}-asked.json"
+    _search_hook(tmp_path, monkeypatch, f"open({str(seen)!r}, 'w').write(json.dumps(ask))\nprint('{{\"paths\": []}}')\n")
+    found = _search(client, "Schl\u00fcssel", limit=3, path_prefix="/projects/acme/")
+    assert json.loads(seen.read_text()) == {
+        "op": "search", "query": "Schl\u00fcssel", "limit": 3, "path_prefix": "projects/acme"}
+    assert found["candidates"] == [] and found["search_hook"] == {"status": "ok"}
+
+
+def test_search_hook_cannot_add_a_page_the_search_would_not_return(client, pages, tmp_path, monkeypatch):
+    _returns(tmp_path, monkeypatch, f"../{tmp_path.name}-outside.md", str(tmp_path / "concepts/zebra.md"),
+             ".obsidian/secret.md", "_raw/draft.md", "concepts/old.md", "nope.md",
+             "concepts/passkeys.md", "concepts/passkeys.md", "projects/acme/login.md", "concepts/zebra.md")
+    # Dropped before the cut to `limit`, so junk ahead of the real pages costs no results.
+    assert [c["page"] for c in _search(client, limit=2)["candidates"]] == [
+        "concepts/passkeys.md", "projects/acme/login.md"]
+    assert [c["page"] for c in _search(client, path_prefix="projects/acme")["candidates"]] == ["projects/acme/login.md"]
+
+
+def test_search_hook_that_finds_nothing_is_believed(client, pages, tmp_path, monkeypatch):
+    _returns(tmp_path, monkeypatch)
+    assert _search(client)["candidates"] == []
+
+
+@pytest.mark.parametrize("body, reason", [
+    ("sys.stderr.write('token=abc')\nsys.exit(3)\n", "status 3"),
+    ("time.sleep(30)\n", "TimeoutExpired"),
+    ("print('not json')\n", "output must be"),
+    ("", "output must be"),
+    ("print('[]')\n", "output must be"),
+    ("print(json.dumps({'paths': 'concepts/zebra.md'}))\n", "output must be"),
+    ("print(json.dumps({'paths': ['concepts/zebra.md', 1]}))\n", "output must be"),
+    ("sys.stdout.buffer.write(b'{\"paths\": [\"caf\\xe9.md\"]}')\n", "output must be"),
+    ("print(json.dumps({'paths': ['qmd://wiki/concepts/zebra.md']}))\n", "no returned path"),
+    (None, "FileNotFoundError"),
+])
+def test_broken_search_hook_falls_back_and_says_so(client, pages, tmp_path, monkeypatch, body, reason):
+    builtin = _search(client)
+    assert "search_hook" not in builtin and builtin["candidates"][0]["page"] == "concepts/zebra.md"
+    if body is None:
+        monkeypatch.setenv("WIKI_SEARCH_HOOK", "/no/such/hook")
+    else:
+        _search_hook(tmp_path, monkeypatch, body)
+    if "sleep" in (body or ""):
+        monkeypatch.setattr(sys.modules["obsidian_wiki.server"], "HOOK_TIMEOUT", 0.5)
+    found = _search(client)
+    hook = found.pop("search_hook")
+    assert hook["status"] == "fallback" and reason in hook["reason"]
+    assert "token=abc" not in hook["reason"]  # the hook's stderr is for the operator, not for a read key
+    assert found == builtin
+
+
+def test_search_hook_is_not_asked_about_the_graph(client, pages, tmp_path, monkeypatch):
+    _returns(tmp_path, monkeypatch, "concepts/passkeys.md")
+    found = _search(client, "which are the hub pages?")
+    assert found["answer_type"] == "hubs" and "search_hook" not in found

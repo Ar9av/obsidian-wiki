@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 # ---------------------------------------------------------------------------
@@ -247,15 +247,12 @@ def current_pages(index: dict[str, dict], as_of: Any = None) -> dict[str, dict]:
     return {slug: entry for slug, entry in index.items() if is_current(entry, when)}
 
 
-def rank_candidates(
-    index: dict[str, dict],
-    terms: list[str],
-    top_n: int = 8,
-) -> list[dict]:
+def _scored(index: dict[str, dict], terms: list[str]) -> list[dict]:
+    """Every page in `index` with its word-match score, unsorted."""
     runs = {run for term in terms for run in CJK_RE.findall(term)}
     terms = cjk_split(terms)
     pairs = frozenset(t for t in terms if CJK_RE.match(t) and t not in runs)
-    scored = [
+    return [
         {
             "slug": slug,
             "page": entry["path"],
@@ -267,6 +264,14 @@ def rank_candidates(
         }
         for slug, entry in index.items()
     ]
+
+
+def rank_candidates(
+    index: dict[str, dict],
+    terms: list[str],
+    top_n: int = 8,
+) -> list[dict]:
+    scored = _scored(index, terms)
     scored.sort(key=lambda x: (-x["score"], -x["in_degree"]))
     return [c for c in scored[:top_n] if c["score"] > 0]
 
@@ -626,7 +631,14 @@ def query(
     as_of: Any = None,
     include_historical: bool = False,
     path_prefix: str = "",
+    ranker: Callable[[str, set[str]], list[str] | None] | None = None,
 ) -> dict[str, Any]:
+    """Answer `question` from the vault index.
+
+    `ranker(prefix, paths)` may replace the word ranking: it gets the pages this
+    query could return and gives page paths back, best first, or None to keep the
+    built-in ranking. It only orders: a path outside `paths` is dropped.
+    """
     index = build_index(vault)
     prefix = path_prefix.strip().strip("/")
     if not index:
@@ -712,12 +724,21 @@ def query(
         if graph_answer is None:
             answer_type = "direct"   # couldn't resolve the subject — fall back
 
-    candidates = rank_candidates(retrievable, terms, top_n=top_n)
+    ranked = None
+    if ranker is not None and graph_answer is None:  # a structural answer is complete; nothing to rank
+        ranked = ranker(prefix, {e["path"] for e in retrievable.values()})
+    if ranked is None:
+        candidates = rank_candidates(retrievable, terms, top_n=top_n)
+    else:
+        # Scored as usual, zeros included, so the reply keeps its shape; the order is the ranker's.
+        by_path = {c["page"]: c for c in _scored(retrievable, terms)}
+        candidates = [by_path[p] for p in dict.fromkeys(ranked) if p in by_path][:top_n]
 
     # Decide whether page reads are needed
     top_candidate = candidates[0] if candidates else None
     index_only = False
-    if top_candidate and top_candidate["score"] >= 10.0 and top_candidate["summary"]:
+    # The scores say nothing about a ranker's order, so they can't vouch for its top hit.
+    if ranked is None and top_candidate and top_candidate["score"] >= 10.0 and top_candidate["summary"]:
         # A high absolute score alone isn't enough evidence: on a well-linked
         # page even noise terms can clear 10.0 via the degree bonus and tier
         # weight. Require the top candidate to also clearly lead the runner-up
