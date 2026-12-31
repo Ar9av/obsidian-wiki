@@ -164,6 +164,21 @@ def test_project_and_cluster_filters(brain):
     assert all(c["cluster"] == cid for c in by_cluster["candidates"])
 
 
+def test_scoped_search_can_reach_matches_beyond_the_global_pool(brain, monkeypatch):
+    monkeypatch.setattr(sq, "SEARCH_POOL", 1)
+    question = "chain signing sheet"
+    global_hits = sq.query(brain, question, now=NOW)
+    assert global_hits["candidates"][0]["session_id"] == "tel2"
+    graph, _ = sg.load_graph(brain)
+    topic = next(node["cluster"] for node in graph["nodes"] if node["id"] == "spr0")
+
+    for scope in ({"project": "game"}, {"cluster": topic}, {"since": _iso(6)}):
+        result = sq.query(brain, question, now=NOW, **scope)
+        assert [hit["session_id"] for hit in result["candidates"]] == ["spr0"]
+        assert result["should_load"] == ["spr0"]
+        assert result["clusters"] == global_hits["clusters"]
+
+
 def test_since_filter_excludes_older_sessions(brain):
     cutoff = (NOW - timedelta(days=6)).isoformat()
     result = sq.query(brain, "warden telemetry sink", now=NOW, since=cutoff)
