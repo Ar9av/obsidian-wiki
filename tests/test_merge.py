@@ -91,6 +91,7 @@ def test_crlf_and_mixed_line_endings_merge_frontmatter_and_todos():
     assert merge("n.md", to_crlf(base), to_crlf(mine), to_crlf(theirs)) == to_crlf(expected)
     assert merge("n.md", base, to_crlf(mine), theirs) == to_crlf(expected)
     assert merge("n.md", base, mine, to_crlf(theirs)) == expected
+    assert merge("n.md", base, mine.replace("body\n", "body\r\n"), theirs) == expected
 
     # CRLF todos must merge via _merge_todos rather than duplicating frontmatter keys or IDs.
     path = "_meta/todos.md"

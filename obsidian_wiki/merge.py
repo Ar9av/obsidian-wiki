@@ -271,7 +271,7 @@ def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
         return current
     if path != "hot.md" and path in DERIVED:
         return incoming
-    crlf = "\r\n" in current or ("\n" not in current and "\r\n" in incoming)
+    crlf = current.count("\r\n") * 2 > current.count("\n") or ("\n" not in current and "\r\n" in incoming)
     merged = _merge_lf(
         path,
         base.replace("\r\n", "\n"),
