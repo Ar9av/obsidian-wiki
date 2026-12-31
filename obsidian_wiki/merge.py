@@ -235,8 +235,7 @@ def _merge_hot(base: str, current: str, incoming: str) -> Optional[str]:
     return incoming.rstrip("\n") + "\n\n" + merged
 
 
-def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
-    """Merged text, or None when the same lines changed both ways."""
+def _merge_lf(path: str, base: str, current: str, incoming: str) -> Optional[str]:
     if current == incoming:
         return current
     if path == "hot.md":
@@ -264,6 +263,24 @@ def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
     if body is None:
         return None
     return "---\n" + "\n".join(front.values()) + "\n---\n" + body
+
+
+def merge(path: str, base: str, current: str, incoming: str) -> Optional[str]:
+    """Merged text, or None when the same lines changed both ways."""
+    if current == incoming:
+        return current
+    if path != "hot.md" and path in DERIVED:
+        return incoming
+    crlf = "\r\n" in current or ("\n" not in current and "\r\n" in incoming)
+    merged = _merge_lf(
+        path,
+        base.replace("\r\n", "\n"),
+        current.replace("\r\n", "\n"),
+        incoming.replace("\r\n", "\n"),
+    )
+    if merged is None:
+        return None
+    return merged.replace("\n", "\r\n") if crlf else merged
 
 
 def main(argv: List[str]) -> int:

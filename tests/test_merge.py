@@ -79,3 +79,27 @@ def test_todos_merge_thread_by_thread_whatever_their_created_dates():
     # Two different edits on one day: neither text is dropped.
     x, y = (_todos("2026-12-09", ("t1", "open", t, "2026-12-20"), a2) for t in ("X", "Y"))
     assert merge(path, base, x, y) == _todos("2026-12-09", ("t1", "open", "X", "2026-12-20"), a2, ("t3", "open", "Y", "2026-12-20"))
+
+
+def test_crlf_and_mixed_line_endings_merge_frontmatter_and_todos():
+    base = "---\ntitle: X\ntags: [a]\nupdated: 2026-01-01\n---\nbody\n"
+    mine = "---\ntitle: X\ntags: [a, b]\nupdated: 2026-01-02\n---\nbody\n"
+    theirs = "---\ntitle: X\ntags: [a, c]\nupdated: 2026-01-03\n---\nbody\nmore\n"
+    expected = "---\ntitle: X\ntags: [a, b, c]\nupdated: 2026-01-03\n---\nbody\nmore\n"
+    to_crlf = lambda s: s.replace("\n", "\r\n")
+
+    assert merge("n.md", to_crlf(base), to_crlf(mine), to_crlf(theirs)) == to_crlf(expected)
+    assert merge("n.md", base, to_crlf(mine), theirs) == to_crlf(expected)
+    assert merge("n.md", base, mine, to_crlf(theirs)) == expected
+
+    # CRLF todos must merge via _merge_todos rather than duplicating frontmatter keys or IDs.
+    path = "_meta/todos.md"
+    a1 = ("t1", "open", "one", "2026-12-01")
+    t_base = to_crlf(_todos("2026-12-09", a1))
+    t_mine = to_crlf(_todos("2026-12-10", a1, ("t2", "open", "mine", "2026-12-10")))
+    t_theirs = to_crlf(_todos("2026-12-11", a1, ("t2", "open", "theirs", "2026-12-11")))
+    t_expected = to_crlf(
+        _todos("2026-12-09", a1, ("t2", "open", "mine", "2026-12-10"), ("t3", "open", "theirs", "2026-12-11"))
+        .replace("created: 2026-12-09\nupdated: 2026-12-09", "created: 2026-12-10\nupdated: 2026-12-11")
+    )
+    assert merge(path, t_base, t_mine, t_theirs) == t_expected
