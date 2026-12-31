@@ -20,6 +20,7 @@ exact match still beats a fresh but weak one — without it the tool cannot answ
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -100,11 +101,24 @@ def query(
         return _empty(question, graph, half_life)
 
     qvec = si.vectorize_query(question, index.idf)
-    hits = si.search(index, qvec, top_n=SEARCH_POOL)
+    since_dt = parse_ts(since) if since else None
+    scoped = bool(project) or cluster is not None or since_dt is not None
+
+    def in_scope(node: dict | None) -> bool:
+        if node is None or (project and node.get("project") != project):
+            return False
+        if cluster is not None and node.get("cluster") != cluster:
+            return False
+        if since_dt is not None:
+            ended = parse_ts(node.get("end_ts"))
+            return ended is not None and ended >= since_dt
+        return True
+
+    hits = si.search(index, qvec, top_n=len(index) if scoped else SEARCH_POOL)
     if not hits:
         return _empty(question, graph, half_life)
 
-    sim_by_id = {index.doc_ids[i]: (score, terms) for i, score, terms in hits}
+    sim_by_id = {index.doc_ids[i]: (score, terms) for i, score, terms in hits[:SEARCH_POOL]}
     query_terms = set(qvec)
 
     # Cluster lift: score each topic by how well its strongest members match,
@@ -119,8 +133,12 @@ def query(
     best_cluster = max(cluster_scores, key=lambda cid: cluster_scores[cid]) if cluster_scores else None
     lift = CLUSTER_LIFT * cluster_scores.get(best_cluster, 0.0) if best_cluster is not None else 0.0
 
-    since_dt = parse_ts(since) if since else None
     candidates: list[dict] = []
+
+    if scoped and len(hits) > SEARCH_POOL:
+        scoped_hits = ((index.doc_ids[i], (score, terms)) for i, score, terms in hits
+                       if in_scope(node_by_id.get(index.doc_ids[i])))
+        sim_by_id = dict(islice(scoped_hits, SEARCH_POOL))
 
     considered = set(sim_by_id)
     if best_cluster is not None:
@@ -128,16 +146,8 @@ def query(
 
     for session_id in considered:
         node = node_by_id.get(session_id)
-        if node is None:
+        if not in_scope(node):
             continue
-        if project and node.get("project") != project:
-            continue
-        if cluster is not None and node.get("cluster") != cluster:
-            continue
-        if since_dt is not None:
-            ended = parse_ts(node.get("end_ts"))
-            if ended is None or ended < since_dt:
-                continue
 
         similarity, matched = sim_by_id.get(session_id, (0.0, []))
         member_lift = lift if node.get("cluster") == best_cluster else 0.0
