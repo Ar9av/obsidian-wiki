@@ -102,6 +102,19 @@ def test_an_error_lists_at_most_fifty_names():
     assert str(fifty.value).split("\n")[1:] == names[:50]
 
 
+def test_a_heading_that_starts_with_a_hash_reads_back_by_its_outline_line():
+    page = "# T\n\n## #1 fixed by #2\n\none\n\n## 1\n\nplain\n\n## #1\n\nhash\n"
+    assert [read_section(page, line).split("\n")[-1] for line in outline(page)[1:]] == ["one", "plain", "hash"]
+    # The full names in a "fits several" error still mean a path from the top.
+    twins = "## 1\n\ntop\n\n## A\n\n### 1\n\nnested\n\n## #1\n\nhash\n"
+    with pytest.raises(ValueError) as error:
+        read_section(twins, "1")
+    assert [read_section(twins, name).split("\n")[-1] for name in str(error.value).split("\n")[1:]] == ["top", "nested"]
+    assert read_section(twins, "## #1").endswith("hash")
+    # A heading with nothing left once punctuation goes is not the "#" at the top of a path.
+    assert read_section("## 🚀\n\n### Setup\n\nnested\n\n## Setup\n\ntop\n", "#Setup:").endswith("top")
+
+
 @pytest.mark.parametrize("name", ["C", "C++", "C#", "## C#", "c++"])
 def test_punctuation_counts_when_it_is_all_that_differs(name):
     page = "## C\n\nis C\n\n## C++\n\nis C++\n\n## C#\n\nis C#\n"
