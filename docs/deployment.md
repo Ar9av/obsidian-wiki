@@ -251,6 +251,7 @@ The viewer is a React app built with [Saas UI](https://saas-ui.dev) (Chakra UI).
 | `WIKI_API_KEY` | Bearer token for every `/v1/*` and `/mcp` request; full read-write access | *(none)* |
 | `WIKI_READ_KEY` | Second bearer token that can search and read but never write. Alone, it makes the server read-only | *(unset)* |
 | `WIKI_WRITE_HOOK` | A command run on every page the server is about to write (`memory_write`, `POST /v1/pages`): it gets the page as JSON on stdin and can reject or rewrite it. See [Write hook](#write-hook) | *(unset)* |
+| `WIKI_SEARCH_HOOK` | A command that ranks the results of `memory_search` and `GET /v1/search`, for example with a semantic search tool. See [Search hook](#search-hook) | *(unset)* |
 | `WIKI_ALLOW_ANONYMOUS` | `1` disables auth entirely. Local development only; `serve` refuses it off loopback | *(unset)* |
 | `WIKI_PORT` | Port to listen on | `8080` |
 | `WIKI_HOST` | Interface to bind. The Docker image sets `0.0.0.0`; override only to expose the server deliberately | `127.0.0.1` |
@@ -289,6 +290,44 @@ WIKI_WRITE_HOOK="python3 /etc/wiki/no_secrets.py" obsidian-wiki serve
 Over MCP the agent sees the rejection reason too, not a generic tool error. In Docker, `docker-compose.yml` forwards `WIKI_WRITE_HOOK`, but the script has to exist in the container, so bake it into a custom image or mount it; the released image ships none.
 
 The hook covers writes that go through the server (`memory_write`, `memory_write_many`, `POST /v1/pages` and `/v1/pages/bulk`; a bulk batch is rejected whole if the hook rejects any page). Pages an agent writes straight to disk with its own file tools don't pass through it; use your agent's own hook (for example a Claude Code `PreToolUse` hook) for those.
+
+## Search hook
+
+The built-in search matches words, so a question phrased differently from the page, or in another language, can miss it. Set `WIKI_SEARCH_HOOK` to a command and the server asks it to rank the pages instead, so you can plug in [QMD](https://github.com/tobi/qmd) or any other search tool. It runs like the write hook: **without a shell**, in the vault directory, with a 10-second limit.
+
+- **In** (JSON on stdin): `{"op": "search", "query": "how do I sign in without a password", "limit": 8, "path_prefix": ""}`
+- **Out** (UTF-8 JSON on stdout): `{"paths": ["concepts/passkeys.md", "..."]}`, vault-relative, best match first
+
+The hook only orders pages. The server builds the reply from its own index and drops every path the built-in search could not have returned: outside the vault or the `path_prefix`, hidden, in `_raw/`, or no longer current. Paths must match exactly. Dropping happens before the cut to `limit`, so a hook may return more than `limit` paths. Each result keeps its built-in word-match `score`, often `0` for a semantic hit, so go by the order and not by `score`. `{"paths": []}` means "nothing found" and is respected.
+
+The reply says who did the ranking in `search_hook`: `{"status": "ok"}`, or `{"status": "fallback", "reason": "..."}` when the built-in search answered instead. That happens when the command is missing, fails, times out, prints anything else, or returns only paths the server had to drop. The hook's stderr goes to the server's log, not to the client.
+
+An adapter for QMD, with the vault indexed as the collection `wiki`:
+
+```python
+# /etc/wiki/qmd_search.py
+import json, os, subprocess, sys
+
+ask = json.load(sys.stdin)
+# 40 is the most `qmd query` ranks by default; the server drops what it would not show, then cuts to the limit.
+# --full-path: QMD's own qmd:// paths rewrite spaces and punctuation, so they may not match the file.
+found = subprocess.run(
+    ["qmd", "query", "--json", "--full-path", "-c", "wiki", "-n", "40", "--", ask["query"]],
+    stdout=subprocess.PIPE, encoding="utf-8", check=True,
+    timeout=9).stdout  # under the server's 10 seconds, so a slow qmd is stopped too
+vault = os.path.realpath(".")
+print(json.dumps({"paths": [os.path.relpath(os.path.realpath(hit["file"]), vault).replace(os.sep, "/")
+                            for hit in json.loads(found)]}))
+```
+
+```bash
+WIKI_SEARCH_HOOK="python3 /etc/wiki/qmd_search.py" obsidian-wiki serve
+```
+
+`qmd query` loads local models, which can take longer than 10 seconds on a slow machine; `--no-rerank` makes it faster. On a timeout the server stops only the hook itself, so a hook that starts another program should give it a shorter limit, as above. This adapter ranks the whole vault, so a search scoped with `path_prefix` can return fewer pages than the folder holds. Keep the QMD index fresh yourself (`qmd update && qmd embed`): the server does not tell the hook about new pages.
+
+The hook runs with the server's privileges and receives the question as typed. The viewer's search uses it too. `memory_context_pack` does not, and neither do questions about the graph itself (hubs, bridges, impact, clusters). In Docker, the same rule applies as for the write hook: the script and the tool it calls have to exist in the container.
+
 ## Connect an agent (MCP)
 
 The endpoint is `https://<your-host>/mcp/` (streamable HTTP), with `Authorization: Bearer <key>`.
