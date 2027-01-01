@@ -96,6 +96,16 @@ backends:
     env_key: ""
     output: text
 
+  # --- free / hosted ---
+  # Queries go to Keenable's servers, which log them. Leave this row out for private topics.
+  - name: keenable-search          # no account or key; rate limited per IP
+    binary: keenable
+    invoke: "keenable search '{query}'"
+    when_to_use: Round 2 gap-fill queries — ranked results with URLs and page snippets
+    cost_tier: free
+    env_key: ""
+    output: text
+
   # --- paid / gated (skipped when env key is unset) ---
   - name: perplexity-sonar
     binary: perplexity
@@ -130,7 +140,7 @@ Review what Round 1 produced:
 - Where do sources contradict each other?
 - Which angles got thin coverage?
 
-Run **up to 5 targeted searches** specifically addressing these gaps. Prefer primary sources, official documentation, and authoritative analyses over link aggregators. For gap-fill queries, also invoke any *active query-mode backends* (e.g., `perplexity-sonar`) by substituting `{query}` in their `invoke` template — fold results into extraction with backend name as citation context.
+Run **up to 5 targeted searches** specifically addressing these gaps. Prefer primary sources, official documentation, and authoritative analyses over link aggregators. For gap-fill queries, also invoke any *active query-mode backends* (e.g., `keenable-search`, `perplexity-sonar`) by substituting `{query}` in their `invoke` template — fold results into extraction with backend name as citation context.
 
 Add findings to your working set. Update the contradiction list.
 
