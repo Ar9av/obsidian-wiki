@@ -16,6 +16,7 @@
 #        - .windsurf/skills/      (Windsurf)
 #        - .agents/skills/        (AGENTS.md-aware agents, generic)
 #        - .kiro/skills/          (Kiro IDE/CLI)
+#        - .grok/skills/          (Grok Build)
 #      Global:
 #        - ~/.claude/skills/      (Claude Code, portable skills only)
 #        - ~/.gemini/skills/      (Gemini CLI)
@@ -26,6 +27,7 @@
 #        - ~/.trae/skills/        (Trae)
 #        - ~/.trae-cn/skills/     (Trae CN)
 #        - ~/.kiro/skills/        (Kiro CLI)
+#        - ~/.grok/skills/        (Grok Build CLI, Grok Bot)
 #        - ~/.agents/skills/      (OpenCode, Aider, Factory Droid, Pi, generic)
 #   4. Bootstraps AGENTS.md aliases (CLAUDE.md, GEMINI.md, .hermes.md)
 #   5. Prints a summary of what's ready
@@ -181,6 +183,7 @@ AGENT_DIRS=(
   ".windsurf/skills"
   ".agents/skills"
   ".kiro/skills"        # Kiro IDE/CLI (paired with .kiro/steering/obsidian-wiki.md)
+  ".grok/skills"        # Grok Build (repo-level; Grok also reads ./.grok/skills)
 )
 
 for agent_dir in "${AGENT_DIRS[@]}"; do
@@ -222,6 +225,7 @@ install_skills "$HOME/.copilot/skills"            "~/.copilot/skills/ (GitHub Co
 install_skills "$HOME/.trae/skills"               "~/.trae/skills/ (Trae)"
 install_skills "$HOME/.trae-cn/skills"            "~/.trae-cn/skills/ (Trae CN)"
 install_skills "$HOME/.kiro/skills"               "~/.kiro/skills/ (Kiro CLI)"
+install_skills "$HOME/.grok/skills"               "~/.grok/skills/ (Grok Build CLI, Grok Bot)"
 install_skills "$HOME/.agents/skills"             "~/.agents/skills/ (OpenCode, Aider, Droid, Pi, generic)"
 
 # ── Step 4: GitHub sync (optional) ───────────────────────────

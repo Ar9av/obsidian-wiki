@@ -24,6 +24,7 @@ Each agent has its own convention for discovering skills. Setup symlinks the can
 | **GitHub Copilot (VS Code)** | `.github/copilot-instructions.md` | — | Describe intent in chat |
 | **GitHub Copilot (CLI)** | — | `~/.copilot/skills/` | ✅ `/wiki-ingest`, `/wiki-query`, etc. |
 | **[Kilocode](https://kilo.ai/)** | `AGENTS.md` / `CLAUDE.md` | `.agents/skills/` + `.claude/skills/` | ✅ `/wiki-ingest`, `/wiki-status`, etc. |
+| **[Grok Build](https://x.ai/cli) / **Grok Bot** | `AGENTS.md` | `~/.grok/skills/` (+ `~/.claude/skills/`) | Describe intent in chat |
 | **[Pi](https://pi.dev)** | `AGENTS.md` | `.agents/skills/` + `~/.agents/skills/` | ✅ `/skill:wiki-ingest`, `/skill:wiki-history-ingest pi` |
 
 > Slash commands work in Claude Code, Cursor, Windsurf, and most CLI agents. Everywhere else, just describe what you want — the agent matches your intent against the skill descriptions.
@@ -92,6 +93,21 @@ Always-on via `.kiro/steering/*.md` with `inclusion: always`. `setup.sh` symlink
 <summary><b>OpenCode / Aider / Factory Droid / Trae</b></summary>
 
 All read `AGENTS.md` at the repo root. `setup.sh` symlinks skills into `~/.agents/skills/` (shared discovery path). Trae also gets `~/.trae/skills/` and `~/.trae-cn/skills/`.
+</details>
+
+<details>
+<summary><b>Grok Build CLI / Grok Bot</b></summary>
+
+`setup` symlinks `skills/*` into `~/.grok/skills/` (project-level installs also get
+`./.grok/skills/`) and writes the standing rules into `~/.grok/AGENTS.md`. Grok reads
+rules from `~/.grok/` first, then repo root → cwd, from `Agents.md` / `Claude.md` /
+`AGENT.md` / `AGENTS.md`, and **caps each file at 10,000 characters** — keep the file
+short or the rules get dropped. Grok also scans `~/.claude/skills/`, and deduplicates
+skills by name, so the `~/.agents/skills/` tree it would otherwise miss is worth the
+extra install; alternatively point `[skills] paths` in `~/.grok/config.toml` at it
+instead of installing a second tree.
+
+Grok Bot is the desktop front end over the same `~/.grok`, so it needs no extra setup.
 </details>
 
 <details>

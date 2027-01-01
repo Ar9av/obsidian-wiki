@@ -48,6 +48,7 @@ TARGETS = (
     ("Kiro", ".kiro", ("steering/obsidian-wiki.md",), "steering/obsidian-wiki.md"),
     ("Pi", ".pi/agent", ("AGENTS.override.md", "AGENTS.md", "CLAUDE.md"), "AGENTS.md"),
     ("OpenCode", ".config/opencode", ("AGENTS.md",), None),
+    ("Grok Build", ".grok", ("AGENTS.md",), "AGENTS.md"),
 )
 
 

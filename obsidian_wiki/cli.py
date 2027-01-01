@@ -238,6 +238,9 @@ GLOBAL_AGENT_DIRS: list[tuple[str, str, tuple[str, ...] | None]] = [
     (".trae/skills", "~/.trae/skills/ (Trae)", None),
     (".trae-cn/skills", "~/.trae-cn/skills/ (Trae CN)", None),
     (".kiro/skills", "~/.kiro/skills/ (Kiro CLI)", None),
+    # Grok Build (the `grok` CLI) and Grok Bot, its desktop front end, both scan
+    # ~/.grok/skills, and Grok also falls back to ~/.claude/skills.
+    (".grok/skills", "~/.grok/skills/ (Grok Build CLI, Grok Bot)", None),
     # Pi also scans ~/.agents/skills, so it gets no tree of its own: a second
     # copy of each skill makes Pi report a name collision (#62).
     (".agents/skills", "~/.agents/skills/ (OpenCode, Aider, Droid, Pi, generic)", None),
@@ -318,6 +321,7 @@ PROJECT_AGENT_DIRS = [
     (".windsurf/skills", "Windsurf"),
     (".agents/skills", "OpenCode / Pi / generic"),
     (".kiro/skills", "Kiro"),
+    (".grok/skills", "Grok Build"),
 ]
 
 # (bootstrap-relative source path, destination relative to project dir).

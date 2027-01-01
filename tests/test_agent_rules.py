@@ -122,3 +122,30 @@ def test_the_rules_say_which_vault_and_forbid_forcing_a_limit() -> None:
     vault = ar.RULES.index("nearest `.env`")
     assert vault < ar.RULES.index("global config") < ar.RULES.index("wiki-query")
     assert "do not raise the limit" in ar.RULES
+
+
+def test_grok_build_gets_rules_where_grok_actually_looks(tmp_path: Path) -> None:
+    """Grok Build (the `grok` CLI) and Grok Bot both read ~/.grok/AGENTS.md and
+    discover skills from ~/.grok/skills."""
+    (tmp_path / ".grok").mkdir()
+    (tmp_path / ".grok" / "AGENTS.md").write_text("# Mine\n", encoding="utf-8")
+    assert _statuses(ar.install(tmp_path)) == {"Grok Build": "added"}
+    text = (tmp_path / ".grok" / "AGENTS.md").read_text(encoding="utf-8")
+    assert text.startswith("# Mine\n") and ar.RULES in text
+    assert _statuses(ar.install(tmp_path)) == {"Grok Build": "current"}
+    assert _statuses(ar.remove(tmp_path)) == {"Grok Build": "removed"}
+    assert (tmp_path / ".grok" / "AGENTS.md").read_text(encoding="utf-8") == "# Mine\n"
+
+    # No file yet: setup creates it rather than leaving Grok with rules nowhere.
+    (tmp_path / ".grok" / "AGENTS.md").unlink()
+    assert _statuses(ar.install(tmp_path)) == {"Grok Build": "added"}
+    assert ar.RULES in (tmp_path / ".grok" / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_grok_build_skills_dir_is_installed(tmp_path: Path, monkeypatch) -> None:
+    from obsidian_wiki import cli
+
+    assert any(rel == ".grok/skills" for rel, _label, _s in cli.GLOBAL_AGENT_DIRS), (
+        "setup would leave Grok scanning nothing"
+    )
+    assert ".grok/skills" in [rel for rel, _label in cli.PROJECT_AGENT_DIRS]
