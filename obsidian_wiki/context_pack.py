@@ -111,6 +111,18 @@ def _without_yaml_comment(value: str) -> str:
     return value.rstrip()
 
 
+def _value_text(key: str, raw: str) -> str:
+    """The text after `key:`, without a trailing YAML comment.
+
+    An unquoted title or summary keeps its ` #`: the Python client used to write
+    `title: Issue #5`, and that page is not called `Issue`.
+    """
+    raw = raw.strip()
+    if key in ("title", "summary") and not raw.startswith(('"', "'", ">", "|")):
+        return raw
+    return _without_yaml_comment(raw)
+
+
 def _unquote(value: str) -> str:
     """A YAML scalar as text: double quotes decode their escapes, single quotes turn '' into '.
 
@@ -145,7 +157,8 @@ def _frontmatter_values(frontmatter: str) -> dict[str, Any]:
             index += 1
             continue
         key, raw = line.split(":", 1)
-        key, value = key.strip(), _without_yaml_comment(raw.strip())
+        key = key.strip()
+        value = _value_text(key, raw)
         if value.startswith("[") and value.endswith("]"):
             values[key] = tuple(_unquote(item.strip()) for item in _FLOW_ITEM_RE.findall(value[1:-1]))
         elif BLOCK_SCALAR_RE.match(value):

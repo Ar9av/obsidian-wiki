@@ -142,6 +142,25 @@ def test_every_frontmatter_reader_drops_a_trailing_yaml_comment() -> None:
     assert context_pack._frontmatter_values(text)["status"] == "draft"
 
 
+def test_every_frontmatter_reader_keeps_a_hash_in_an_unquoted_title_and_summary() -> None:
+    from obsidian_wiki import context_pack, graphrag, lint
+
+    # What the Python client wrote before it used folded blocks.
+    text = "title: Issue #5\nsummary: Fixes #5 in lint\n"
+    expected = {"title": "Issue #5", "summary": "Fixes #5 in lint"}
+    assert mem.parse_frontmatter(text) == expected
+    assert lint._parse_frontmatter_values(text) == expected
+    assert context_pack._frontmatter_values(text) == expected
+    assert {key: graphrag._extract_scalar(text, key) for key in expected} == expected
+
+    # A quoted one ends at its quote, so what follows is a comment.
+    quoted = 'title: "Issue #5" # renamed\n'
+    assert mem.parse_frontmatter(quoted)["title"] == "Issue #5"
+    assert lint._parse_frontmatter_values(quoted)["title"] == "Issue #5"
+    assert context_pack._frontmatter_values(quoted)["title"] == "Issue #5"
+    assert graphrag._extract_scalar(quoted, "title") == "Issue #5"
+
+
 # --------------------------------------------------------------------------
 # log.md
 # --------------------------------------------------------------------------
