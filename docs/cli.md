@@ -104,6 +104,7 @@ The Claude Code Stop hook only reminds. A rule in each agent's context file tell
 | Gemini CLI | `~/.gemini/GEMINI.md` |
 | GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` |
 | Kiro | `~/.kiro/steering/obsidian-wiki.md` |
+| Grok Build | `~/.grok/AGENTS.md` (only when `~/.claude/CLAUDE.md` is absent) |
 | Pi | the context file you already have in `~/.pi/agent/`, else `AGENTS.md` there |
 | OpenCode | `~/.config/opencode/AGENTS.md` if it exists; without one OpenCode reads `~/.claude/CLAUDE.md` |
 

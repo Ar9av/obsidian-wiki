@@ -24,6 +24,7 @@ Each agent has its own convention for discovering skills. Setup symlinks the can
 | **GitHub Copilot (VS Code)** | `.github/copilot-instructions.md` | — | Describe intent in chat |
 | **GitHub Copilot (CLI)** | — | `~/.copilot/skills/` | ✅ `/wiki-ingest`, `/wiki-query`, etc. |
 | **[Kilocode](https://kilo.ai/)** | `AGENTS.md` / `CLAUDE.md` | `.agents/skills/` + `.claude/skills/` | ✅ `/wiki-ingest`, `/wiki-status`, etc. |
+| **[Grok Build](https://x.ai/cli)** | `AGENTS.md` | `.agents/skills/` (scanned natively) | Describe intent in chat |
 | **[Pi](https://pi.dev)** | `AGENTS.md` | `.agents/skills/` + `~/.agents/skills/` | ✅ `/skill:wiki-ingest`, `/skill:wiki-history-ingest pi` |
 
 > Slash commands work in Claude Code, Cursor, Windsurf, and most CLI agents. Everywhere else, just describe what you want — the agent matches your intent against the skill descriptions.
@@ -92,6 +93,20 @@ Always-on via `.kiro/steering/*.md` with `inclusion: always`. `setup.sh` symlink
 <summary><b>OpenCode / Aider / Factory Droid / Trae</b></summary>
 
 All read `AGENTS.md` at the repo root. `setup.sh` symlinks skills into `~/.agents/skills/` (shared discovery path). Trae also gets `~/.trae/skills/` and `~/.trae-cn/skills/`.
+</details>
+
+<details>
+<summary><b>Grok Build</b></summary>
+
+`setup` writes the standing rules into `~/.grok/AGENTS.md`. Skills need no directory of
+their own: Grok scans `.agents/skills/` at every tier (home, repo root, and between the
+working directory and the repo root — the last needs a trusted folder, `grok --trust`)
+and reads `~/.claude/skills/` for Claude Code compatibility, deduplicating by name.
+
+Grok reads rules from `~/.grok/` first, then repo root → cwd, from `Agents.md` /
+`Claude.md` / `AGENT.md` / `AGENTS.md`, and while Claude compatibility is on it also
+reads `~/.claude/CLAUDE.md`. That is why `rules` creates `~/.grok/AGENTS.md` only when
+that file is missing — with both present, the block would load twice every session.
 </details>
 
 <details>

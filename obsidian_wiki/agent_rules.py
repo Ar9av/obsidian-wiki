@@ -36,26 +36,45 @@ My Obsidian wiki is the shared memory of all my agents. Keep it up to date with 
 - Never save passwords, keys, tokens, card numbers or private details about other people.
 """
 
-#: (agent, folder under $HOME, file names in the order it looks for them, the
-#: one to create when none exists). An agent reads only the first it finds.
-#: OpenCode falls back to ~/.claude/CLAUDE.md while it has no file of its own,
-#: so creating one would cut it off from the user's other rules.
+#: (agent, folder under $HOME, file names in the order it looks for them, the one
+#: to create when none exists, files the agent reads *as well*). An agent reads only
+#: the first of the names it finds.
+#: OpenCode falls back to ~/.claude/CLAUDE.md while it has no file of its own, so
+#: creating one would cut it off from the user's other rules.
+#: Grok does the same through its Claude compatibility scan: the fifth field says
+#: which of those extra files mean "already covered", so we create ours only when
+#: none exists — otherwise the block loads twice in every session.
 TARGETS = (
-    ("Claude Code", ".claude", ("CLAUDE.md",), "CLAUDE.md"),
-    ("Codex", ".codex", ("AGENTS.override.md", "AGENTS.md"), "AGENTS.md"),
-    ("Gemini CLI", ".gemini", ("GEMINI.md",), "GEMINI.md"),
-    ("GitHub Copilot CLI", ".copilot", ("copilot-instructions.md",), "copilot-instructions.md"),
-    ("Kiro", ".kiro", ("steering/obsidian-wiki.md",), "steering/obsidian-wiki.md"),
-    ("Pi", ".pi/agent", ("AGENTS.override.md", "AGENTS.md", "CLAUDE.md"), "AGENTS.md"),
-    ("OpenCode", ".config/opencode", ("AGENTS.md",), None),
+    ("Claude Code", ".claude", ("CLAUDE.md",), "CLAUDE.md", ()),
+    ("Codex", ".codex", ("AGENTS.override.md", "AGENTS.md"), "AGENTS.md", ()),
+    ("Gemini CLI", ".gemini", ("GEMINI.md",), "GEMINI.md", ()),
+    ("GitHub Copilot CLI", ".copilot", ("copilot-instructions.md",), "copilot-instructions.md", ()),
+    ("Kiro", ".kiro", ("steering/obsidian-wiki.md",), "steering/obsidian-wiki.md", ()),
+    ("Pi", ".pi/agent", ("AGENTS.override.md", "AGENTS.md", "CLAUDE.md"), "AGENTS.md", ()),
+    ("OpenCode", ".config/opencode", ("AGENTS.md",), None, ()),
+    # Grok scans ~/.claude/ for CLAUDE.md and friends while Claude compatibility is
+    # on (the default), so ~/.claude/CLAUDE.md already carries our rules there.
+    ("Grok Build", ".grok", ("AGENTS.md",), "AGENTS.md", (".claude/CLAUDE.md",)),
 )
 
 
-def _target(base: Path, names: tuple[str, ...], create: str | None) -> Path | None:
+def _non_empty(path: Path) -> bool:
+    return path.is_file() and bool(path.stat().st_size)
+
+
+def _target(home: Path, base: Path, names: tuple[str, ...], create: str | None, extra: tuple[str, ...]) -> Path | None:
     if not base.is_dir():
         return None  # agent not on this machine
-    found = next((base / name for name in names if (base / name).is_file() and (base / name).stat().st_size), None)
-    return found or (base / create if create else None)
+    found = next((base / name for name in names if _non_empty(base / name)), None)
+    if found:
+        return found
+    if not create:
+        return None
+    # No file of its own: an agent that also reads a shared file picks the block up
+    # from there. A file here would load it a second time.
+    if any(_non_empty(home / name) for name in extra):
+        return None
+    return base / create
 
 
 def _split(text: str) -> tuple[str, str] | None:
@@ -84,8 +103,8 @@ def _write(path: Path, text: str) -> None:
 def _apply(home: Path, change) -> list[dict[str, str]]:
     """Run ``change(text) -> (new text, status)`` on every instruction file, once per real file."""
     out, seen = [], set()
-    for agent, folder, names, create in TARGETS:
-        path = _target(home / folder, names, create)
+    for agent, folder, names, create, extra in TARGETS:
+        path = _target(home, home / folder, names, create, extra)
         if path is None or path.resolve() in seen:
             continue
         seen.add(path.resolve())
