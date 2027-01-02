@@ -124,28 +124,31 @@ def test_the_rules_say_which_vault_and_forbid_forcing_a_limit() -> None:
     assert "do not raise the limit" in ar.RULES
 
 
-def test_grok_build_gets_rules_where_grok_actually_looks(tmp_path: Path) -> None:
-    """Grok Build (the `grok` CLI) and Grok Bot both read ~/.grok/AGENTS.md and
-    discover skills from ~/.grok/skills."""
+def test_grok_build_rules_land_only_where_they_are_not_already_loaded(tmp_path: Path) -> None:
+    """Grok reads ~/.claude/CLAUDE.md through its Claude compatibility scan, so a
+    second file of ours would load the same rules twice."""
     (tmp_path / ".grok").mkdir()
-    (tmp_path / ".grok" / "AGENTS.md").write_text("# Mine\n", encoding="utf-8")
-    assert _statuses(ar.install(tmp_path)) == {"Grok Build": "added"}
-    text = (tmp_path / ".grok" / "AGENTS.md").read_text(encoding="utf-8")
-    assert text.startswith("# Mine\n") and ar.RULES in text
-    assert _statuses(ar.install(tmp_path)) == {"Grok Build": "current"}
-    assert _statuses(ar.remove(tmp_path)) == {"Grok Build": "removed"}
-    assert (tmp_path / ".grok" / "AGENTS.md").read_text(encoding="utf-8") == "# Mine\n"
 
-    # No file yet: setup creates it rather than leaving Grok with rules nowhere.
-    (tmp_path / ".grok" / "AGENTS.md").unlink()
+    # No instructions anywhere: create the file so Grok-only users get the rules.
     assert _statuses(ar.install(tmp_path)) == {"Grok Build": "added"}
     assert ar.RULES in (tmp_path / ".grok" / "AGENTS.md").read_text(encoding="utf-8")
+    assert _statuses(ar.install(tmp_path)) == {"Grok Build": "current"}
 
+    # A user's own file: keep it, do not create a second one.
+    home = tmp_path
+    (home / ".grok" / "AGENTS.md").unlink()
+    (home / ".claude").mkdir()
+    (home / ".claude" / "CLAUDE.md").write_text("# Mine\n", encoding="utf-8")
+    assert _statuses(ar.install(home)) == {"Claude Code": "added"}
+    assert not (home / ".grok" / "AGENTS.md").exists()
 
-def test_grok_build_skills_dir_is_installed(tmp_path: Path, monkeypatch) -> None:
-    from obsidian_wiki import cli
+    # A file Grok already has wins over the compatibility scan.
+    (home / ".grok" / "AGENTS.md").write_text("# Mine\n", encoding="utf-8")
+    assert _statuses(ar.install(home)) == {"Claude Code": "current", "Grok Build": "added"}
+    text = (home / ".grok" / "AGENTS.md").read_text(encoding="utf-8")
+    assert text.startswith("# Mine\n") and ar.RULES in text
 
-    assert any(rel == ".grok/skills" for rel, _label, _s in cli.GLOBAL_AGENT_DIRS), (
-        "setup would leave Grok scanning nothing"
-    )
-    assert ".grok/skills" in [rel for rel, _label in cli.PROJECT_AGENT_DIRS]
+    # remove() restores both files and touches nothing else.
+    assert _statuses(ar.remove(home)) == {"Claude Code": "removed", "Grok Build": "removed"}
+    assert (home / ".grok" / "AGENTS.md").read_text(encoding="utf-8") == "# Mine\n"
+    assert (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8") == "# Mine\n"

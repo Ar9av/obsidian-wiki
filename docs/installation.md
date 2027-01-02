@@ -166,7 +166,6 @@ For local-only config, copy `.env.example` to `.env` and set `OBSIDIAN_VAULT_PAT
    - `~/.copilot/skills/` — GitHub Copilot CLI
    - `~/.trae/skills/` + `~/.trae-cn/skills/` — Trae / Trae CN
    - `~/.kiro/skills/` — Kiro CLI
-   - `~/.grok/skills/` — Grok Build CLI / Grok Bot
    - `~/.agents/skills/` — OpenCode, Aider, Factory Droid, Pi, and other `AGENTS.md`-aware agents
 4. **Project-local symlinks** — `.claude/skills/`, `.cursor/skills/`, `.windsurf/skills/`, `.agents/skills/`, `.kiro/skills/`
 5. **Always-on rule files** — `CLAUDE.md`, `GEMINI.md`, `AGENTS.md`, `.hermes.md`, `.cursor/rules/…`, `.windsurf/rules/…`, `.kiro/steering/…`, `.agent/rules/…`, `.agent/workflows/…`, `.github/copilot-instructions.md`

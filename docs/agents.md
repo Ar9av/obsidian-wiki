@@ -24,7 +24,7 @@ Each agent has its own convention for discovering skills. Setup symlinks the can
 | **GitHub Copilot (VS Code)** | `.github/copilot-instructions.md` | — | Describe intent in chat |
 | **GitHub Copilot (CLI)** | — | `~/.copilot/skills/` | ✅ `/wiki-ingest`, `/wiki-query`, etc. |
 | **[Kilocode](https://kilo.ai/)** | `AGENTS.md` / `CLAUDE.md` | `.agents/skills/` + `.claude/skills/` | ✅ `/wiki-ingest`, `/wiki-status`, etc. |
-| **[Grok Build](https://x.ai/cli) / **Grok Bot** | `AGENTS.md` | `~/.grok/skills/` (+ `~/.claude/skills/`) | Describe intent in chat |
+| **[Grok Build](https://x.ai/cli)** | `AGENTS.md` | `.agents/skills/` (scanned natively) | Describe intent in chat |
 | **[Pi](https://pi.dev)** | `AGENTS.md` | `.agents/skills/` + `~/.agents/skills/` | ✅ `/skill:wiki-ingest`, `/skill:wiki-history-ingest pi` |
 
 > Slash commands work in Claude Code, Cursor, Windsurf, and most CLI agents. Everywhere else, just describe what you want — the agent matches your intent against the skill descriptions.
@@ -96,18 +96,17 @@ All read `AGENTS.md` at the repo root. `setup.sh` symlinks skills into `~/.agent
 </details>
 
 <details>
-<summary><b>Grok Build CLI / Grok Bot</b></summary>
+<summary><b>Grok Build</b></summary>
 
-`setup` symlinks `skills/*` into `~/.grok/skills/` (project-level installs also get
-`./.grok/skills/`) and writes the standing rules into `~/.grok/AGENTS.md`. Grok reads
-rules from `~/.grok/` first, then repo root → cwd, from `Agents.md` / `Claude.md` /
-`AGENT.md` / `AGENTS.md`, and **caps each file at 10,000 characters** — keep the file
-short or the rules get dropped. Grok also scans `~/.claude/skills/`, and deduplicates
-skills by name, so the `~/.agents/skills/` tree it would otherwise miss is worth the
-extra install; alternatively point `[skills] paths` in `~/.grok/config.toml` at it
-instead of installing a second tree.
+`setup` writes the standing rules into `~/.grok/AGENTS.md`. Skills need no directory of
+their own: Grok scans `.agents/skills/` at every tier (home, repo root, and between the
+working directory and the repo root — the last needs a trusted folder, `grok --trust`)
+and reads `~/.claude/skills/` for Claude Code compatibility, deduplicating by name.
 
-Grok Bot is the desktop front end over the same `~/.grok`, so it needs no extra setup.
+Grok reads rules from `~/.grok/` first, then repo root → cwd, from `Agents.md` /
+`Claude.md` / `AGENT.md` / `AGENTS.md`, and while Claude compatibility is on it also
+reads `~/.claude/CLAUDE.md`. That is why `rules` creates `~/.grok/AGENTS.md` only when
+that file is missing — with both present, the block would load twice every session.
 </details>
 
 <details>
