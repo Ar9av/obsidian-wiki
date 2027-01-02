@@ -88,7 +88,9 @@ def load_run_results(benchmark_dir: Path) -> dict:
         if metadata_path.exists():
             try:
                 with open(metadata_path, encoding="utf-8") as mf:
-                    eval_id = json.load(mf).get("eval_id", eval_idx)
+                    eval_id = json.load(mf).get("eval_id")
+                if eval_id is None:
+                    eval_id = eval_idx
             except (json.JSONDecodeError, OSError):
                 eval_id = eval_idx
         else:
@@ -253,12 +255,11 @@ def generate_benchmark(benchmark_dir: Path, skill_name: str = "", skill_path: st
                 "notes": result["notes"]
             })
 
-    # Determine eval IDs from results
-    eval_ids = sorted(set(
-        r["eval_id"]
-        for config in results.values()
-        for r in config
-    ))
+    # Determine eval IDs from results (numbers first, then string ids)
+    eval_ids = sorted(
+        {r["eval_id"] for config in results.values() for r in config},
+        key=lambda eval_id: (isinstance(eval_id, str), eval_id),
+    )
 
     benchmark = {
         "metadata": {
