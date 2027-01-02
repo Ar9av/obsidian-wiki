@@ -47,7 +47,7 @@ from typing import Any, Iterable, Optional, Sequence, Union
 from obsidian_wiki import clock as _clock
 from obsidian_wiki import memory as _mem
 from obsidian_wiki.page_names import page_path
-from obsidian_wiki.vault import is_vault_root
+from obsidian_wiki.vault import folded, is_vault_root
 
 DEFAULT_CATEGORY = "references"
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -224,11 +224,11 @@ class Memory:
 
         front = "\n".join([
             "---",
-            f"title: {title}",
+            folded("title", title),
             f"category: {category}",
             "tags: [" + ", ".join(tags or []) + "]",
             "sources: [" + ", ".join(sources or ["conversation"]) + "]",
-            f"summary: {summary or _summary_from(body)}",
+            folded("summary", summary or _summary_from(body)),
             f"created: {created}",
             f"updated: {today}",
             "---",

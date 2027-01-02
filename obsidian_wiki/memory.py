@@ -40,6 +40,7 @@ from typing import Iterable, Optional, Sequence
 
 from obsidian_wiki import clock
 from obsidian_wiki.cache import advisory_lock
+from obsidian_wiki.context_pack import _without_yaml_comment
 from obsidian_wiki.provenance import archive_wikilink_relpath
 from obsidian_wiki.vault import BLOCK_SCALAR_RE, FRONTMATTER_RE, iter_md, join_wrapped, split_frontmatter
 from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
@@ -182,7 +183,7 @@ def parse_frontmatter(frontmatter: str) -> dict:
             i += 1
             continue
         key, raw = line.split(":", 1)
-        key, raw = key.strip(), raw.strip()
+        key, raw = key.strip(), _without_yaml_comment(raw.strip())
         if raw.startswith("[") and raw.endswith("]"):
             values[key] = [_scalar(part) for part in raw[1:-1].split(",") if part.strip()]
             i += 1

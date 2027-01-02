@@ -126,6 +126,22 @@ def test_frontmatter_preserves_inline_scalars_and_lists() -> None:
     }
 
 
+def test_every_frontmatter_reader_drops_a_trailing_yaml_comment() -> None:
+    from obsidian_wiki import context_pack, lint
+
+    text = 'status: "draft" # keep\nvalid_until: 2026-06-30 # reviewed\ntags: [a, b] # t\nnote: C# is fine\n'
+    assert mem.parse_frontmatter(text) == {
+        "status": "draft",
+        "valid_until": "2026-06-30",
+        "tags": ["a", "b"],
+        "note": "C# is fine",
+    }
+    assert lint._parse_frontmatter_values(text)["status"] == "draft"
+    assert lint._parse_frontmatter_values(text)["valid_until"] == "2026-06-30"
+    assert lint._parse_frontmatter_values(text)["note"] == "C# is fine"
+    assert context_pack._frontmatter_values(text)["status"] == "draft"
+
+
 # --------------------------------------------------------------------------
 # log.md
 # --------------------------------------------------------------------------

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from obsidian_wiki.cache import _iter_entries, _load_manifest, check_sources
+from obsidian_wiki.context_pack import _unquote, _without_yaml_comment
 from obsidian_wiki.graph_analysis import _page_slug as graph_page_slug
 from obsidian_wiki.graph_analysis import iter_pages as iter_graph_pages
 from obsidian_wiki.links import PageIndex, strip_code
@@ -177,7 +178,7 @@ def _parse_frontmatter_values(frontmatter: str) -> dict[str, str]:
             continue
         key, raw = line.split(":", 1)
         key = key.strip()
-        value = raw.strip()
+        value = _without_yaml_comment(raw.strip())
         if value in {">", ">-", "|", "|-"}:
             block: list[str] = []
             i += 1
@@ -190,7 +191,7 @@ def _parse_frontmatter_values(frontmatter: str) -> dict[str, str]:
                 break
             values[key] = " ".join(part for part in block if part).strip()
             continue
-        values[key] = value.strip("'\"")
+        values[key] = _unquote(value)
         i += 1
     return values
 

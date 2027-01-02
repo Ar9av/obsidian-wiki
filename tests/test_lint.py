@@ -1385,6 +1385,38 @@ def test_lint_redirect_chain_is_reported(tmp_path: Path) -> None:
     ]
 
 
+def _with_field(path: Path, line: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("\n---\n", f"\n{line}\n---\n", 1), encoding="utf-8")
+
+
+def test_lint_reads_frontmatter_values_followed_by_a_yaml_comment(tmp_path: Path) -> None:
+    # `value # note` is one valid YAML scalar plus a comment; the comment is not part of the value.
+    vault = tmp_path / "vault"
+    _page(vault, "concepts/example.md", title="Example")
+    stub = _page(vault, "entities/example.md", title="Example")
+    _with_field(stub, 'redirects_to: "[[concepts/example]]" # moved in July')
+    old = _page(vault, "concepts/old.md", title="Old")
+    _with_field(old, "valid_from: 2026-01-01 # launch")
+    _with_field(old, "valid_until: 2026-06-30 # reviewed")
+    _with_field(old, 'superseded_by: "[[concepts/example]]" # replaced')
+
+    report = lint_vault(vault, require_trust_ledger=False)
+
+    assert report["findings"]["redirect_issues"] == []
+    assert report["findings"]["temporal_errors"] == []
+    assert report["findings"]["superseded_dangling"] == []
+
+
+def test_lint_keeps_a_quote_inside_a_quoted_title(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    page = _page(vault, "concepts/example.md", title="Example")
+    text = page.read_text(encoding="utf-8").replace("title: Example", "title: \"Call it 'X'\"")
+    page.write_text(text, encoding="utf-8")
+
+    assert _parse_page(page, vault)["title"] == "Call it 'X'"
+
+
 def test_lint_two_real_pages_with_same_title_still_duplicate(tmp_path: Path) -> None:
     vault = tmp_path / "vault"
     _page(vault, "concepts/example.md", title="Example")
