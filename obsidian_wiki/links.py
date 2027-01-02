@@ -49,7 +49,7 @@ def slug(name: str) -> str:
 
 def _key(path: str) -> str:
     """Slugged vault-relative path without `.md`: `Concepts/My Page.md` -> `concepts/my-page`."""
-    path = path.strip().rstrip("\\")
+    path = path.strip().rstrip("\\").replace("\\", "/")
     if path.lower().endswith(".md"):
         path = path[:-3]
     return "/".join(slug(part) for part in path.strip("/").split("/") if part and part != ".")
@@ -131,12 +131,12 @@ class PageIndex:
     def _lookup(self, target: str, source: Optional[str]) -> list:
         """Keys for one spelling, in resolution order: one key when the link
         is exact, several when it is a suffix or bare name shared by pages."""
-        raw = target.strip().rstrip("\\")
+        raw = target.strip().rstrip("\\").replace("\\", "/")
         source_key = _key(source) if source else ""
         source_dir = source_key.rsplit("/", 1)[0] if "/" in source_key else ""
         if raw.startswith(("./", "../")):
             joined = posixpath.normpath(posixpath.join(source_dir, raw))
-            key = "" if joined.startswith("..") else _key(joined)
+            key = "" if (joined == ".." or joined.startswith("../")) else _key(joined)
             return [key] if key in self._keys else []
         key = _key(raw)
         if not key:
