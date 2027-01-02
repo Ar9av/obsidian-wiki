@@ -40,7 +40,7 @@ from typing import Iterable, Optional, Sequence
 
 from obsidian_wiki import clock
 from obsidian_wiki.cache import advisory_lock
-from obsidian_wiki.context_pack import _value_text
+from obsidian_wiki.context_pack import _FLOW_ITEM_RE, _unquote, _value_text, _without_yaml_comment
 from obsidian_wiki.provenance import archive_wikilink_relpath
 from obsidian_wiki.vault import BLOCK_SCALAR_RE, FRONTMATTER_RE, iter_md, join_wrapped, split_frontmatter
 from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
@@ -186,7 +186,7 @@ def parse_frontmatter(frontmatter: str) -> dict:
         key = key.strip()
         raw = _value_text(key, raw)
         if raw.startswith("[") and raw.endswith("]"):
-            values[key] = [_scalar(part) for part in raw[1:-1].split(",") if part.strip()]
+            values[key] = [_unquote(item.strip()) for item in _FLOW_ITEM_RE.findall(raw[1:-1])]
             i += 1
             continue
         if BLOCK_SCALAR_RE.match(raw):
@@ -203,10 +203,12 @@ def parse_frontmatter(frontmatter: str) -> dict:
         if not raw:
             block: list = []
             j = i + 1
-            while j < len(lines) and (lines[j].startswith((" ", "\t")) or not lines[j].strip()):
+            # `- ` in the first column is the same list; PyYAML writes it that way.
+            while j < len(lines) and (lines[j].startswith((" ", "\t", "- ")) or not lines[j].strip()):
                 stripped = lines[j].strip()
                 if stripped.startswith("- "):
-                    block.append(stripped[2:].strip())
+                    item = _without_yaml_comment(stripped[2:].strip())
+                    block.append(_unquote(item) if item[:1] in {"'", '"'} else item)
                 elif stripped and block and ":" in stripped:
                     # continuation of a mapping item, e.g. `type: contradicts`
                     block.append(stripped)
@@ -214,7 +216,7 @@ def parse_frontmatter(frontmatter: str) -> dict:
             values[key] = block if block else ""
             i = j
             continue
-        values[key] = _scalar(raw)
+        values[key] = _unquote(raw.strip())
         i += 1
     return values
 

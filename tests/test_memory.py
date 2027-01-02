@@ -161,6 +161,30 @@ def test_every_frontmatter_reader_keeps_a_hash_in_an_unquoted_title_and_summary(
     assert graphrag._extract_scalar(quoted, "title") == "Issue #5"
 
 
+def test_frontmatter_reads_lists_and_quotes_like_recall() -> None:
+    from obsidian_wiki import context_pack
+
+    text = (
+        'title: "say \\"hi\\""\n'
+        "note: 'It''s fine'\n"
+        'tags: ["a, b", \'c, d\', e]\n'
+        "sources:\n- first.md\n- \"second.md\" # cited\n"
+        "aliases:\n  - 'x'\n  - y # z\n"
+        "updated: 2026-09-26\n"
+    )
+    values = mem.parse_frontmatter(text)
+    assert values == {
+        "title": 'say "hi"',
+        "note": "It's fine",
+        "tags": ["a, b", "c, d", "e"],
+        "sources": ["first.md", "second.md"],
+        "aliases": ["x", "y"],
+        "updated": "2026-09-26",
+    }
+    recall = context_pack._frontmatter_values(text)
+    assert {key: (list(v) if isinstance(v, tuple) else v) for key, v in recall.items()} == values
+
+
 # --------------------------------------------------------------------------
 # log.md
 # --------------------------------------------------------------------------

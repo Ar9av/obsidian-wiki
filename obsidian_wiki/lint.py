@@ -23,7 +23,7 @@ from obsidian_wiki.provenance import (
     parse_snapshots_field,
 )
 from obsidian_wiki.vault import SKIP_DIRS as VAULT_SKIP_DIRS
-from obsidian_wiki.vault import iter_instruction_files, iter_md, join_wrapped, okignore_patterns, okignored, split_frontmatter
+from obsidian_wiki.vault import BLOCK_SCALAR_RE, iter_instruction_files, iter_md, join_wrapped, okignore_patterns, okignored, split_frontmatter
 from obsidian_wiki.temporal import (
     SUPERSEDED_FIELD,
     YAML_NULLS,
@@ -179,7 +179,7 @@ def _parse_frontmatter_values(frontmatter: str) -> dict[str, str]:
         key, raw = line.split(":", 1)
         key = key.strip()
         value = _value_text(key, raw)
-        if value in {">", ">-", "|", "|-"}:
+        if BLOCK_SCALAR_RE.match(value):
             block: list[str] = []
             i += 1
             while i < len(lines):

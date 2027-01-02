@@ -1408,6 +1408,14 @@ def test_lint_reads_frontmatter_values_followed_by_a_yaml_comment(tmp_path: Path
     assert report["findings"]["superseded_dangling"] == []
 
 
+def test_lint_reads_a_keep_chomped_block_summary(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    page = _page(vault, "concepts/example.md", title="Example", summary=None)
+    _with_field(page, "summary: |+\n  First line.\n  Second line.\n")
+
+    assert _parse_page(page, vault)["summary"] == "First line. Second line."
+
+
 def test_lint_keeps_a_quote_inside_a_quoted_title(tmp_path: Path) -> None:
     vault = tmp_path / "vault"
     page = _page(vault, "concepts/example.md", title="Example")
