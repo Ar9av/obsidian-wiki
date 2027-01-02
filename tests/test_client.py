@@ -292,6 +292,34 @@ def test_a_page_made_by_hand_is_not_replaced_by_another_title(memory: Memory, na
     assert "Sharp." in memory.get(written)
 
 
+def test_a_title_with_a_hash_keeps_one_page_and_its_whole_summary(memory: Memory) -> None:
+    paths = {memory.add(f"Body {n}.", title="Issue #5", summary="Fixes #5 in lint")["path"] for n in range(3)}
+
+    assert paths == {"references/issue-5.md"}
+    assert [p.name for p in (memory.vault / "references").glob("*.md")] == ["issue-5.md"]
+    assert "Fixes #5 in lint" in (memory.vault / "index.md").read_text(encoding="utf-8")
+
+
+def test_a_page_with_a_plain_hash_title_is_updated_in_place(memory: Memory) -> None:
+    old = memory.vault / "references" / "issue-5.md"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("---\ntitle: Issue #5\ncreated: 2020-01-02\n---\n\nOld body.\n", encoding="utf-8")
+
+    result = memory.add("New body.", title="Issue #5")
+
+    assert (result["path"], result["created"]) == ("references/issue-5.md", "2020-01-02")
+    assert "New body." in old.read_text(encoding="utf-8")
+
+
+def test_a_plain_hash_title_is_not_replaced_by_the_title_before_the_hash(memory: Memory) -> None:
+    old = memory.vault / "references" / "c.md"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("---\ntitle: C #\n---\n\nOld body.\n", encoding="utf-8")
+
+    assert memory.add("About C.", title="C")["path"] != "references/c.md"
+    assert "Old body." in old.read_text(encoding="utf-8")
+
+
 def test_a_page_without_a_title_is_still_updated_by_its_file_name(memory: Memory) -> None:
     page = memory.vault / "references" / "db-choice.md"
     page.parent.mkdir(parents=True, exist_ok=True)

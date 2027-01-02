@@ -46,7 +46,7 @@ from obsidian_wiki.page_names import page_path, page_stem
 from obsidian_wiki import sections
 from obsidian_wiki import sync as vault_sync
 from obsidian_wiki.sync import _git
-from obsidian_wiki.vault import iter_md, iter_md_under, okignore_patterns, okignored, split_frontmatter
+from obsidian_wiki.vault import folded, iter_md, iter_md_under, okignore_patterns, okignored, split_frontmatter
 
 VAULT = Path(os.environ.get("OBSIDIAN_VAULT_PATH", "/vault")).expanduser()
 API_KEY = os.environ.get("WIKI_API_KEY", "")
@@ -198,17 +198,6 @@ def forget_page(path: str) -> dict[str, Any]:
     return {"forgotten": done["page"], "archived_to": done["archived_to"]}
 
 
-def _folded(key: str, value: str) -> str:
-    """Emit a free-text scalar as a YAML folded block (`key: >-`).
-
-    A bare scalar containing ": ", "#", or a quote breaks YAML parsing, and
-    Obsidian then reports "Invalid properties". A folded block needs no
-    escaping, so it stays readable on disk for any value — including
-    non-ASCII — and the vault's own frontmatter readers already understand it.
-    """
-    return f"{key}: >-\n  " + " ".join(str(value).split())
-
-
 HOOK_TIMEOUT = 10
 
 
@@ -336,11 +325,11 @@ def _write_page_locked(rel, target, title, category, content, *, tags, sources, 
     front = "\n".join(
         [
             "---",
-            _folded("title", title),
+            folded("title", title),
             f"category: {_category_slug(category)}",
             "tags: [" + ", ".join(tags or []) + "]",
             "sources: [" + ", ".join(sources or []) + "]",
-            _folded("summary", summary) if summary else "summary:",
+            folded("summary", summary) if summary else "summary:",
             f"created: {created}",
             f"updated: {today}",
             *others,

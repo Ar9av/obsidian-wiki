@@ -216,3 +216,14 @@ def iter_md(vault: Path, skip_dirs: Iterable[str] = SKIP_DIRS) -> list[Path]:
         and not is_instruction_file(path.relative_to(vault))
         and not okignored(path.relative_to(vault), patterns)
     )
+
+
+def folded(key: str, value: str) -> str:
+    """Emit a free-text scalar as a YAML folded block (`key: >-`).
+
+    A bare scalar containing ": ", "#", or a quote breaks YAML parsing, and
+    Obsidian then reports "Invalid properties". A folded block needs no
+    escaping, so it stays readable on disk for any value — including
+    non-ASCII — and the vault's own frontmatter readers already understand it.
+    """
+    return f"{key}: >-\n  " + " ".join(str(value).split())
