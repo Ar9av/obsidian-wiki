@@ -57,6 +57,21 @@ def test_plan_archives_only_what_nothing_else_supports_and_writes_nothing(vault)
     assert snapshot(vault) == before
 
 
+@pytest.mark.parametrize("cited", ["- _raw/_archived/a.md\n- https://example.com/x", '- "_raw/_archived/a.md"\n- "https://example.com/x" # origin'])
+def test_a_list_not_indented_under_sources_still_counts_as_cited(tmp_path, cited):
+    # PyYAML writes `sources:` items in the first column; the page still cites a second source.
+    root = tmp_path / "vault"
+    page(root, "concepts/cites-two.md", "\n" + cited)
+    (root / ".manifest.json").write_text(json.dumps({"version": 1, "sources": {
+        "_raw/_archived/a.md": {"content_hash": "1", "pages_produced": ["concepts/cites-two.md"]},
+    }}))
+
+    plan = plan_removal(root, "_raw/_archived/a.md")
+
+    assert plan["archive"] == []
+    assert [(item["page"], item["why"]) for item in plan["rebuild"]] == [("concepts/cites-two.md", "also cites https://example.com/x")]
+
+
 def test_apply_is_recoverable_and_leaves_the_source_file(vault, tmp_path):
     kept = {p: b for p, b in snapshot(vault).items() if p.startswith("concepts/") and p != "concepts/only-a.md"}
     text = (vault / "concepts/only-a.md").read_text()
