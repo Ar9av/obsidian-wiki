@@ -147,6 +147,29 @@ class TestBuildIndex:
         idx = build_index(vault)
         assert idx["literal"]["summary"] == "Literal block text."
 
+    def test_drops_yaml_comments_and_keeps_inner_quotes(self, vault):
+        (vault / "old.md").write_text(
+            "---\n"
+            "title: \"Call it 'X'\" # renamed\n"
+            "summary: >- # folded\n"
+            "  Wrapped text.\n"
+            "valid_from: 2026-01-01 # launch\n"
+            "valid_until: 2026-01-30 # reviewed\n"
+            "superseded_by: \"[[new]]\" # replaced\n"
+            "---\n"
+        )
+        page = build_index(vault)["old"]
+        assert page["title"] == "Call it 'X'"
+        assert page["summary"] == "Wrapped text."
+        assert (page["valid_from"], page["valid_until"]) == ("2026-01-01", "2026-01-30")
+        assert page["superseded_by"] == "new"
+
+    def test_keeps_a_hash_in_an_unquoted_title_and_summary(self, vault):
+        # Pages the Python client wrote before it used folded blocks.
+        (vault / "issue-5.md").write_text("---\ntitle: Issue #5\nsummary: Fixes #5 in lint\n---\n")
+        page = build_index(vault)["issue-5"]
+        assert (page["title"], page["summary"]) == ("Issue #5", "Fixes #5 in lint")
+
 
 # ---------------------------------------------------------------------------
 # rank_candidates

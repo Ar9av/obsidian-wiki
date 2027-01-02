@@ -45,7 +45,7 @@ _MD_LINK_RE = re.compile(
 )
 
 from obsidian_wiki import clock  # noqa: E402
-from obsidian_wiki.context_pack import _as_tuple, _frontmatter_values  # noqa: E402
+from obsidian_wiki.context_pack import _as_tuple, _frontmatter_values, _unquote, _without_yaml_comment  # noqa: E402
 from obsidian_wiki.graph_analysis import (  # noqa: E402
     SKIP_DIRS,
     SKIP_ROOT_FILES,
@@ -82,6 +82,10 @@ def _extract_scalar(front: str, key: str) -> str:
         if not m:
             continue
         rest = m.group(1).strip()
+        # The client used to write `title: Issue #5` unquoted. Keep that text whole in
+        # results; in any other value, and after a quoted one, ` #` starts a comment.
+        if key not in ("title", "summary") or rest.startswith(('"', "'", ">", "|")):
+            rest = _without_yaml_comment(rest)
         if not rest or BLOCK_SCALAR_RE.match(rest):
             block_lines = []
             for cont in lines[i + 1:]:
@@ -92,7 +96,7 @@ def _extract_scalar(front: str, key: str) -> str:
                 else:
                     break
             return " ".join(block_lines).strip()
-        return rest.strip("\"'")
+        return _unquote(rest)
     return ""
 
 
