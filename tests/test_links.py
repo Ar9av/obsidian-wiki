@@ -61,6 +61,28 @@ def test_shared_names_get_path_ids_and_resolve_to_the_nearest_page() -> None:
 
 def test_relative_link_cannot_escape_the_vault() -> None:
     assert PageIndex(["a.md"]).resolve("../../a", "x/y.md") is None
+    assert PageIndex(["a.md"]).resolve("../", "index.md") is None
+    assert PageIndex(["a.md"]).resolve("..\\..\\a", "x\\y.md") is None
+
+
+def test_relative_link_resolves_root_file_starting_with_double_dot() -> None:
+    index = PageIndex(["..notes.md", "...draft.md", "index.md", "sub/a.md"])
+    assert index.resolve("./..notes", "index.md") == "..notes"
+    assert index.resolve("./..notes.md", "index.md") == "..notes"
+    assert index.resolve("./...draft", "index.md") == "...draft"
+    assert index.resolve("../..notes", "sub/a.md") == "..notes"
+    assert index.resolve(".\\..notes", "index.md") == "..notes"
+
+
+def test_windows_backslash_paths_and_targets_normalize_to_posix_keys() -> None:
+    index = PageIndex([r"projects\a\concepts\plan.md", r"projects\b\concepts\plan.md", r"concepts\My Page.md"])
+    assert sorted(index.ids()) == ["my-page", "projects/a/concepts/plan", "projects/b/concepts/plan"]
+    assert index.id_for(r"projects\a\concepts\plan.md") == "projects/a/concepts/plan"
+    assert index.resolve("My Page", r"projects\a\index.md") == "my-page"
+    assert index.resolve(r"concepts\plan", r"projects\a\index.md") == "projects/a/concepts/plan"
+    assert index.resolve(r"..\concepts\plan", r"projects\b\decisions\d.md") == "projects/b/concepts/plan"
+    # Table-escaped trailing backslash (from `[[My Page\|alias]]`) still resolves cleanly.
+    assert index.resolve("My Page\\") == "my-page"
 
 
 @pytest.mark.parametrize("name", ["Café Notes", "로그인 정책"])
